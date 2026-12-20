@@ -1,0 +1,229 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { amountInWords, dateTime, money, num, qty } from './util.js'
+
+export const TEMPLATES = [
+  { id: 'modern', label: 'Modern', width: 794, page: 'A4' },
+  { id: 'classic', label: 'Classic', width: 794, page: 'A4' },
+  { id: 'receipt', label: 'Receipt', width: 320, page: '80mm' },
+]
+
+const Stamp = ({ status }) => (status === 'cancelled' ? null : <span className={'stamp ' + status}>{status.toUpperCase()}</span>)
+const Watermark = ({ status }) => (status === 'cancelled' ? <div className="watermark">CANCELLED</div> : null)
+
+function bizLines(b) {
+  return [b.address, [b.phone, b.email].filter(Boolean).join('  ·  '), b.gstin && `GSTIN: ${b.gstin}`].filter(Boolean)
+}
+
+/* ------------------------------ Modern ------------------------------ */
+function Modern({ business: b, invoice: inv, cur }) {
+  return (
+    <div className="paper paper-a4 t-modern">
+      <Watermark status={inv.status} />
+      <div className="m-head">
+        <div>
+          <div className="m-biz">{b.name}</div>
+          <div className="m-sub">{bizLines(b).join('\n')}</div>
+        </div>
+        <div className="m-title">
+          <h2>INVOICE</h2>
+          <div className="m-no">{inv.invoice_number}</div>
+          <div style={{ color: '#6b7280' }}>{dateTime(inv.created_at)}</div>
+          <div style={{ marginTop: 10 }}><Stamp status={inv.status} /></div>
+        </div>
+      </div>
+
+      <div className="m-meta">
+        <div>
+          <label>Billed to</label>
+          <b>{inv.customer?.name}</b>
+          <div>{inv.customer?.phone}</div>
+          {inv.customer?.address && <div style={{ color: '#6b7280' }}>{inv.customer.address}</div>}
+        </div>
+        <div><label>Payment</label><b>{inv.payment_method || '—'}</b></div>
+        <div><label>Amount due</label><b>{inv.status === 'paid' ? money(0, cur) : inv.status === 'cancelled' ? '—' : money(inv.total, cur)}</b></div>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th style={{ width: 36 }}>#</th><th>Item</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Tax</th><th className="r">Amount</th></tr>
+        </thead>
+        <tbody>
+          {inv.items.map((it, i) => (
+            <tr key={it.id}>
+              <td style={{ color: '#9ca3af' }}>{i + 1}</td>
+              <td><b>{it.name}</b></td>
+              <td className="r mono">{qty(it.quantity)} {it.unit}</td>
+              <td className="r mono">{money(it.unit_price, cur)}</td>
+              <td className="r mono" style={{ color: '#6b7280' }}>{qty(it.tax_percent)}%</td>
+              <td className="r mono"><b>{money(it.line_subtotal, cur)}</b></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="m-bottom">
+        <div className="m-note">
+          {inv.notes && <p><b>Notes</b><br />{inv.notes}</p>}
+          {cur === 'INR' && <p style={{ marginTop: inv.notes ? 12 : 0 }}><b>Amount in words</b><br />{amountInWords(inv.total)}</p>}
+        </div>
+        <div className="m-totals">
+          <div><span>Subtotal</span><span className="mono">{money(inv.subtotal, cur)}</span></div>
+          <div><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>
+          {num(inv.discount) > 0 && <div><span>Discount</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
+          <div className="grand"><span>Total</span><span className="mono">{money(inv.total, cur)}</span></div>
+        </div>
+      </div>
+
+      <div className="grow" />
+      <div className="m-foot">Thank you for your business!</div>
+    </div>
+  )
+}
+
+/* ------------------------------ Classic ------------------------------ */
+function Classic({ business: b, invoice: inv, cur }) {
+  return (
+    <div className="paper paper-a4 t-classic">
+      <Watermark status={inv.status} />
+      <div className="c-title">{b.gstin ? 'TAX INVOICE' : 'INVOICE'}</div>
+      <div className="c-box">
+        <div className="c-top">
+          <div>
+            <div className="c-biz">{b.name}</div>
+            {bizLines(b).map((l) => <div key={l}>{l}</div>)}
+          </div>
+          <div>
+            <label>Invoice no.</label><b>{inv.invoice_number}</b>
+            <div style={{ height: 8 }} />
+            <label>Date</label>{dateTime(inv.created_at)}
+          </div>
+        </div>
+        <div className="c-pair">
+          <div>
+            <label>Bill to</label>
+            <b>{inv.customer?.name}</b>
+            <div>{inv.customer?.phone}</div>
+            {inv.customer?.address && <div>{inv.customer.address}</div>}
+          </div>
+          <div>
+            <label>Payment</label>{inv.payment_method || '—'}
+            <div style={{ height: 8 }} />
+            <label>Status</label><span style={{ textTransform: 'capitalize' }}>{inv.status}</span>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr><th style={{ width: 34 }}>#</th><th>Description</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Tax %</th><th className="r">Amount</th></tr>
+          </thead>
+          <tbody>
+            {inv.items.map((it, i) => (
+              <tr key={it.id}>
+                <td>{i + 1}</td>
+                <td>{it.name}</td>
+                <td className="r mono">{qty(it.quantity)} {it.unit}</td>
+                <td className="r mono">{money(it.unit_price, cur)}</td>
+                <td className="r mono">{qty(it.tax_percent)}</td>
+                <td className="r mono">{money(it.line_subtotal, cur)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="c-sum">
+          <div>
+            {cur === 'INR' && <><label>Amount in words</label><div>{amountInWords(inv.total)}</div></>}
+            {inv.notes && <div style={{ marginTop: 10 }}><label>Notes</label>{inv.notes}</div>}
+          </div>
+          <div>
+            <div className="line2"><span>Subtotal</span><span className="mono">{money(inv.subtotal, cur)}</span></div>
+            <div className="line2"><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>
+            {num(inv.discount) > 0 && <div className="line2"><span>Discount</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
+            <div className="line2 grand"><span>Total</span><span className="mono">{money(inv.total, cur)}</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grow" />
+      <div className="c-sign">
+        <div>Customer signature</div>
+        <div>For {b.name}</div>
+      </div>
+      <div className="c-fine">This is a computer-generated invoice.</div>
+    </div>
+  )
+}
+
+/* ------------------------------ Receipt ------------------------------ */
+function Receipt({ business: b, invoice: inv, cur }) {
+  return (
+    <div className="paper paper-receipt t-receipt">
+      <div className="x-center">
+        <div className="x-biz">{b.name}</div>
+        {bizLines(b).map((l) => <div key={l}>{l}</div>)}
+      </div>
+      <div className="x-dash" />
+      <div className="x-row"><span>Invoice</span><b>{inv.invoice_number}</b></div>
+      <div className="x-row"><span>Date</span><span>{dateTime(inv.created_at)}</span></div>
+      <div className="x-row"><span>Customer</span><span>{inv.customer?.name}</span></div>
+      <div className="x-row"><span>Phone</span><span>{inv.customer?.phone}</span></div>
+      <div className="x-dash" />
+      {inv.items.map((it) => (
+        <div className="x-item" key={it.id}>
+          <div className="n">{it.name}</div>
+          <div className="x-row">
+            <span>{qty(it.quantity)} {it.unit} x {money(it.unit_price, cur)}</span>
+            <span>{money(it.line_subtotal, cur)}</span>
+          </div>
+        </div>
+      ))}
+      <div className="x-dash" />
+      <div className="x-row"><span>Subtotal</span><span>{money(inv.subtotal, cur)}</span></div>
+      <div className="x-row"><span>Tax</span><span>{money(inv.tax_total, cur)}</span></div>
+      {num(inv.discount) > 0 && <div className="x-row"><span>Discount</span><span>- {money(inv.discount, cur)}</span></div>}
+      <div className="x-dash" />
+      <div className="x-row x-grand"><span>TOTAL</span><span>{money(inv.total, cur)}</span></div>
+      <div className="x-row"><span>Paid by</span><span>{inv.payment_method || '—'}</span></div>
+      {inv.status !== 'issued' && <div className="x-center" style={{ marginTop: 8, fontWeight: 800, letterSpacing: '0.1em' }}>{inv.status.toUpperCase()}</div>}
+      <div className="x-dash" />
+      <div className="x-center">Thank you! Visit again.</div>
+    </div>
+  )
+}
+
+export default function InvoiceTemplate({ template, ...props }) {
+  if (template === 'classic') return <Classic {...props} />
+  if (template === 'receipt') return <Receipt {...props} />
+  return <Modern {...props} />
+}
+
+/** Scales the fixed-width paper down to fit the available width (never up). */
+export function FitPaper({ width, children }) {
+  const outer = useRef(null)
+  const inner = useRef(null)
+  const [scale, setScale] = useState(1)
+  const [height, setHeight] = useState(undefined)
+
+  useLayoutEffect(() => {
+    const o = outer.current
+    const i = inner.current
+    const update = () => {
+      const s = Math.min(1, o.clientWidth / width)
+      setScale(s)
+      setHeight(i.offsetHeight * s)
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(o)
+    ro.observe(i)
+    return () => ro.disconnect()
+  }, [width])
+
+  return (
+    <div ref={outer} className="fit-outer" style={{ height }}>
+      <div ref={inner} className="fit-inner" style={{ width, transform: `scale(${scale})`, transformOrigin: 'top left', marginLeft: scale < 1 ? 0 : 'auto', marginRight: scale < 1 ? 0 : 'auto' }}>
+        {children}
+      </div>
+    </div>
+  )
+}
