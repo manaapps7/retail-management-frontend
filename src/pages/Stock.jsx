@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { clean, money, num, qty, useDebounced, useLoad } from '../util.js'
-import { Badge, Empty, ErrorNote, Field, Modal, PageHead, Spinner, useToast } from '../ui.jsx'
+import { clean, money, moneyCompact, num, qty, useDebounced, useLoad } from '../util.js'
+import { Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useToast } from '../ui.jsx'
 
-function StockForm({ item, onDone }) {
+function StockForm({ item, onDone, onClose }) {
   const toast = useToast()
   const [f, setF] = useState({
     name: item?.name ?? '', sku: item?.sku ?? '', unit: item?.unit ?? 'pcs', description: item?.description ?? '',
@@ -43,31 +43,36 @@ function StockForm({ item, onDone }) {
     <form className="stack" onSubmit={submit}>
       <ErrorNote message={error} />
       <div className="grid2">
-        <Field label="Name *"><input required value={f.name} onChange={set('name')} autoFocus /></Field>
-        <Field label="SKU"><input value={f.sku} onChange={set('sku')} /></Field>
+        <Field label="Product name *"><input required value={f.name} onChange={set('name')} placeholder="e.g. Basmati Rice 5kg" autoFocus /></Field>
+        <Field label="SKU / Code"><input value={f.sku} onChange={set('sku')} placeholder="Optional" /></Field>
       </div>
       <div className="grid3">
-        <Field label="Selling price *"><input required type="number" min="0" step="0.01" value={f.price} onChange={set('price')} /></Field>
-        <Field label="Cost price"><input type="number" min="0" step="0.01" value={f.cost_price} onChange={set('cost_price')} /></Field>
+        <Field label="Selling price *"><input required type="number" min="0" step="0.01" value={f.price} onChange={set('price')} placeholder="0.00" /></Field>
+        <Field label="Cost price"><input type="number" min="0" step="0.01" value={f.cost_price} onChange={set('cost_price')} placeholder="Optional" /></Field>
         <Field label="Tax %"><input type="number" min="0" max="100" step="0.01" value={f.tax_percent} onChange={set('tax_percent')} /></Field>
       </div>
       <div className="grid3">
         <Field label="Quantity"><input type="number" min="0" step="0.001" value={f.quantity} onChange={set('quantity')} /></Field>
         <Field label="Unit"><input value={f.unit} onChange={set('unit')} placeholder="pcs, kg, box" /></Field>
-        <Field label="Low-stock alert at"><input type="number" min="0" step="0.001" value={f.low_stock_threshold} onChange={set('low_stock_threshold')} /></Field>
+        <Field label="Low-stock alert"><input type="number" min="0" step="0.001" value={f.low_stock_threshold} onChange={set('low_stock_threshold')} /></Field>
       </div>
-      <Field label="Description"><textarea value={f.description} onChange={set('description')} /></Field>
-      <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : item ? 'Save changes' : 'Add item'}</button></div>
+      <Field label="Description"><textarea value={f.description} onChange={set('description')} placeholder="Optional details…" /></Field>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : item ? 'Save changes' : 'Add item'}</button>
+      </div>
     </form>
   )
 }
 
-function AdjustForm({ item, onDone }) {
+function AdjustForm({ item, onDone, onClose }) {
   const toast = useToast()
   const [delta, setDelta] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  const nextQty = Math.max(0, num(item.quantity) + num(delta))
 
   async function submit(e) {
     e.preventDefault()
@@ -83,13 +88,33 @@ function AdjustForm({ item, onDone }) {
       setBusy(false)
     }
   }
+
   return (
     <form className="stack" onSubmit={submit}>
       <ErrorNote message={error} />
-      <p className="muted">Currently <b>{qty(item.quantity)} {item.unit}</b> in stock. Use a negative number to remove stock.</p>
-      <Field label="Change by *"><input required type="number" step="0.001" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="+10 or -2" autoFocus /></Field>
-      <Field label="Reason"><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Restock, damaged, ..." /></Field>
-      <div className="actions"><button className="btn primary" disabled={busy || !num(delta)}>Apply</button></div>
+      <div className="card" style={{ padding: 14, background: 'var(--bg)', boxShadow: 'none' }}>
+        <div className="row-between">
+          <div>
+            <div className="muted" style={{ fontSize: 12 }}>Current stock</div>
+            <b style={{ fontSize: 18 }}>{qty(item.quantity)} {item.unit}</b>
+          </div>
+          <Icon name="arrowRight" size={18} className="muted" />
+          <div style={{ textAlign: 'right' }}>
+            <div className="muted" style={{ fontSize: 12 }}>After update</div>
+            <b style={{ fontSize: 18, color: 'var(--accent)' }}>{qty(nextQty)} {item.unit}</b>
+          </div>
+        </div>
+      </div>
+      <Field label="Adjust by *" hint="Use a positive number to add stock or negative to remove.">
+        <input required type="number" step="0.001" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="+10 or -2" autoFocus />
+      </Field>
+      <Field label="Reason">
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Restock, damaged, return, audit…" />
+      </Field>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy || !num(delta)}>{busy ? 'Applying…' : 'Apply adjustment'}</button>
+      </div>
     </form>
   )
 }
@@ -106,6 +131,14 @@ export default function Stock() {
 
   const done = () => { setModal(null); reload() }
 
+  const stats = useMemo(() => {
+    const items = data || []
+    const out = items.filter((i) => num(i.quantity) <= 0).length
+    const lowCount = items.filter((i) => num(i.quantity) > 0 && num(i.low_stock_threshold) > 0 && num(i.quantity) <= num(i.low_stock_threshold)).length
+    const value = items.reduce((t, i) => t + num(i.quantity) * num(i.price), 0)
+    return { total: items.length, out, lowCount, value }
+  }, [data])
+
   async function remove(item) {
     if (!window.confirm(`Delete "${item.name}"? Past invoices keep their own copy.`)) return
     try { await api.deleteStock(item.id); toast('Item deleted'); reload() } catch (e) { toast(e.message, 'err') }
@@ -113,43 +146,96 @@ export default function Stock() {
 
   return (
     <>
-      <PageHead title="Stock" sub="Products you sell and how many you have left.">
-        <button className="btn primary" onClick={() => setModal({ type: 'edit' })}>+ Add item</button>
+      <PageHead title="Stock" sub="Track products, pricing, and inventory levels.">
+        <button className="btn primary" onClick={() => setModal({ type: 'edit' })}>
+          <Icon name="plus" size={16} strokeWidth={2.4} />
+          Add item
+        </button>
       </PageHead>
 
-      <div className="toolbar">
-        <input placeholder="Search name or SKU…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={low} onChange={(e) => setLow(e.target.checked)} /> Low stock only</label>
+      {data && (
+        <div className="stats">
+          <div className="card stat accent">
+            <div className="stat-top"><span>Products</span><div className="stat-ico"><Icon name="stock" size={17} /></div></div>
+            <div><b>{stats.total}</b><small>Active SKUs</small></div>
+          </div>
+          <div className="card stat green">
+            <div className="stat-top"><span>Stock value</span><div className="stat-ico"><Icon name="wallet" size={17} /></div></div>
+            <div><b>{moneyCompact(stats.value, cur)}</b><small>At selling price</small></div>
+          </div>
+          <div className="card stat amber">
+            <div className="stat-top"><span>Low stock</span><div className="stat-ico"><Icon name="alert" size={17} /></div></div>
+            <div><b>{stats.lowCount}</b><small>At or below threshold</small></div>
+          </div>
+          <div className="card stat red">
+            <div className="stat-top"><span>Out of stock</span><div className="stat-ico"><Icon name="x" size={17} /></div></div>
+            <div><b>{stats.out}</b><small>Needs restocking</small></div>
+          </div>
+        </div>
+      )}
+
+      <div className="toolbar" style={{ justifyContent: 'space-between' }}>
+        <SearchInput value={q} onChange={setQ} placeholder="Search product name or SKU…" />
+        <div className="chips">
+          <button type="button" className={'chip' + (!low ? ' on' : '')} onClick={() => setLow(false)}>All items</button>
+          <button type="button" className={'chip' + (low ? ' on' : '')} onClick={() => setLow(true)}>
+            <Icon name="alert" size={13} /> Low stock only
+          </button>
+        </div>
       </div>
+
       <ErrorNote message={error} onRetry={reload} />
 
       <div className="card tablewrap">
         {loading && !data ? <Spinner /> : !data?.length ? (
-          <Empty title={q || low ? 'No matching items' : 'No stock yet'} hint={q || low ? 'Try a different search.' : 'Add your first product to start billing.'} />
+          <Empty
+            icon="stock"
+            title={q || low ? 'No matching items' : 'No stock yet'}
+            hint={q || low ? 'Try clearing your search or filter.' : 'Add your first product to start creating invoices.'}
+            action={!q && !low ? (
+              <button className="btn primary" onClick={() => setModal({ type: 'edit' })}>
+                <Icon name="plus" size={16} /> Add item
+              </button>
+            ) : undefined}
+          />
         ) : (
           <table className="rtable">
             <thead>
-              <tr><th>Item</th><th className="r">Price</th><th className="r">Tax</th><th className="r">In stock</th><th /></tr>
+              <tr>
+                <th>Item</th>
+                <th className="r">Price</th>
+                <th className="r">Tax</th>
+                <th className="r">In stock</th>
+                <th>Status</th>
+                <th />
+              </tr>
             </thead>
             <tbody>
               {data.map((it) => {
-                const isLow = num(it.quantity) <= num(it.low_stock_threshold)
+                const isOut = num(it.quantity) <= 0
+                const isLow = !isOut && num(it.low_stock_threshold) > 0 && num(it.quantity) <= num(it.low_stock_threshold)
                 return (
                   <tr key={it.id}>
                     <td data-label="Item">
                       <div className="strong">{it.name}</div>
-                      {it.sku && <div className="muted">{it.sku}</div>}
+                      {it.sku && <div className="muted" style={{ fontSize: 12 }}>SKU: {it.sku}</div>}
                     </td>
-                    <td data-label="Price" className="r mono">{money(it.price, cur)}</td>
+                    <td data-label="Price" className="r mono strong">{money(it.price, cur)}</td>
                     <td data-label="Tax" className="r mono muted">{qty(it.tax_percent)}%</td>
-                    <td data-label="In stock" className="r mono nowrap">
-                      {qty(it.quantity)} {it.unit}{' '}
-                      {num(it.quantity) === 0 ? <Badge kind="red">Out</Badge> : isLow && num(it.low_stock_threshold) > 0 ? <Badge kind="amber">Low</Badge> : null}
+                    <td data-label="In stock" className="r mono nowrap">{qty(it.quantity)} {it.unit}</td>
+                    <td data-label="Status">
+                      {isOut ? <Badge kind="red" dot>Out</Badge> : isLow ? <Badge kind="amber" dot>Low</Badge> : <Badge kind="green" dot>In stock</Badge>}
                     </td>
                     <td data-label="" className="r nowrap">
-                      <button className="btn sm" onClick={() => setModal({ type: 'adjust', item: it })}>Adjust</button>{' '}
-                      <button className="btn sm" onClick={() => setModal({ type: 'edit', item: it })}>Edit</button>{' '}
-                      <button className="btn sm danger" onClick={() => remove(it)}>Delete</button>
+                      <div className="row-actions">
+                        <button className="btn xs soft" onClick={() => setModal({ type: 'adjust', item: it })}>Adjust</button>
+                        <button type="button" className="icon-btn sm" title="Edit item" onClick={() => setModal({ type: 'edit', item: it })}>
+                          <Icon name="edit" size={15} />
+                        </button>
+                        <button type="button" className="icon-btn sm danger" title="Delete item" onClick={() => remove(it)}>
+                          <Icon name="trash" size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -160,13 +246,21 @@ export default function Stock() {
       </div>
 
       {modal?.type === 'edit' && (
-        <Modal title={modal.item ? 'Edit item' : 'Add item'} onClose={() => setModal(null)}>
-          <StockForm item={modal.item} onDone={done} />
+        <Modal
+          title={modal.item ? 'Edit product' : 'Add product'}
+          subtitle={modal.item ? 'Update pricing, tax, or inventory alerts.' : 'Add a new item to your stock catalog.'}
+          onClose={() => setModal(null)}
+        >
+          <StockForm item={modal.item} onDone={done} onClose={() => setModal(null)} />
         </Modal>
       )}
       {modal?.type === 'adjust' && (
-        <Modal title={`Adjust stock: ${modal.item.name}`} onClose={() => setModal(null)}>
-          <AdjustForm item={modal.item} onDone={done} />
+        <Modal
+          title={`Adjust stock: ${modal.item.name}`}
+          subtitle="Record restocks, shrinkage, or manual counts."
+          onClose={() => setModal(null)}
+        >
+          <AdjustForm item={modal.item} onDone={done} onClose={() => setModal(null)} />
         </Modal>
       )}
     </>

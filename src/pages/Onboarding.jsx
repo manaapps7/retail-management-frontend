@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { clean } from '../util.js'
-import { Field, ErrorNote } from '../ui.jsx'
+import { ErrorNote, Field, Icon } from '../ui.jsx'
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED']
 
@@ -35,16 +35,18 @@ export function BusinessForm({ initial, submitLabel, onSubmit }) {
   return (
     <form className="stack" onSubmit={submit}>
       <ErrorNote message={error} />
-      <Field label="Business name *"><input required value={f.name} onChange={set('name')} placeholder="Sharma Traders" /></Field>
+      <Field label="Business name *">
+        <input required value={f.name} onChange={set('name')} placeholder="Sharma Traders" />
+      </Field>
       <div className="grid2">
-        <Field label="Owner name"><input value={f.owner_name} onChange={set('owner_name')} /></Field>
+        <Field label="Owner name"><input value={f.owner_name} onChange={set('owner_name')} placeholder="Optional" /></Field>
         <Field label="Phone"><input value={f.phone} onChange={set('phone')} placeholder="+91 98765 43210" /></Field>
       </div>
       <div className="grid2">
-        <Field label="Business email"><input type="email" value={f.email} onChange={set('email')} /></Field>
-        <Field label="GSTIN"><input value={f.gstin} maxLength={20} onChange={set('gstin')} /></Field>
+        <Field label="Business email"><input type="email" value={f.email} onChange={set('email')} placeholder="billing@shop.com" /></Field>
+        <Field label="GSTIN"><input value={f.gstin} maxLength={20} onChange={set('gstin')} placeholder="Optional" /></Field>
       </div>
-      <Field label="Address"><textarea value={f.address} onChange={set('address')} /></Field>
+      <Field label="Address"><textarea value={f.address} onChange={set('address')} placeholder="Shop address shown on invoices" /></Field>
       <div className="grid2">
         <Field label="Currency">
           <select value={f.currency} onChange={set('currency')}>
@@ -55,7 +57,12 @@ export function BusinessForm({ initial, submitLabel, onSubmit }) {
           <input required maxLength={10} value={f.invoice_prefix} onChange={set('invoice_prefix')} />
         </Field>
       </div>
-      <div className="actions"><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : submitLabel}</button></div>
+      <div className="actions">
+        <button className="btn primary" disabled={busy}>
+          <Icon name="check" size={15} />
+          {busy ? 'Saving…' : submitLabel}
+        </button>
+      </div>
     </form>
   )
 }
@@ -64,16 +71,19 @@ export default function Onboarding() {
   const { me, reloadMe, logout } = useAuth()
   return (
     <div className="authwrap">
-      <div className="card authcard" style={{ maxWidth: 560 }}>
-        <div className="brand"><div className="logo">R</div><span>Retail Manager</span></div>
-        <h1>Set up your business</h1>
-        <p className="sub">Signed in as {me?.email}. These details appear on your invoices.</p>
+      <div className="card authcard">
+        <div className="brand">
+          <img src="/logo.png" alt="ManaApps" className="brand-logo-img" />
+          <span>ManaBill</span>
+        </div>
+        <h1>Set up your <span className="text-gradient">business</span></h1>
+        <p className="sub">Signed in as <b>{me?.email}</b>. These details appear on your invoices.</p>
         <BusinessForm
           submitLabel="Save and continue"
           onSubmit={async (b) => { await api.createBusiness(b); await reloadMe() }}
         />
-        <p className="muted" style={{ marginTop: 14, textAlign: 'center' }}>
-          <button type="button" className="link" style={{ padding: 0 }} onClick={logout}>Log out</button>
+        <p className="muted" style={{ marginTop: 18, textAlign: 'center', fontSize: 13 }}>
+          <button type="button" className="link" onClick={logout}>Log out</button>
         </p>
       </div>
     </div>

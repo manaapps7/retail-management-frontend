@@ -10,11 +10,56 @@ export function money(v, currency = 'INR') {
   }
 }
 
+export function moneyCompact(v, currency = 'INR') {
+  const n = num(v)
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency,
+      notation: Math.abs(n) >= 100000 ? 'compact' : 'standard',
+      maximumFractionDigits: Math.abs(n) >= 100000 ? 1 : 0,
+    }).format(n)
+  } catch {
+    return `${currency} ${n.toFixed(0)}`
+  }
+}
+
 export const qty = (v) => String(parseFloat(num(v).toFixed(3)))
 
 export function dateTime(v) {
   if (!v) return ''
   return new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+export function shortDate(v) {
+  if (!v) return ''
+  return new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+export function relativeDate(v) {
+  if (!v) return ''
+  const d = new Date(v)
+  const diffMs = Date.now() - d.getTime()
+  const mins = Math.floor(diffMs / 60000)
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  const days = Math.floor(hrs / 24)
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return `${days}d ago`
+  return shortDate(v)
+}
+
+export function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean)
+  if (!parts.length) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+export function normalizePhone(p) {
+  return String(p || '').replace(/\D/g, '').slice(-10)
 }
 
 /** Empty strings -> null so optional fields (email, sku...) don't trip validation or unique indexes. */
