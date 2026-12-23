@@ -100,6 +100,5 @@ export const api = {
   updateInvoice: (id, b) => request(`/invoices/${id}`, { method: 'PATCH', body: b }),
   cancelInvoice: (id) => request(`/invoices/${id}/cancel`, { method: 'POST' }),
   deleteInvoice: (id) => request(`/invoices/${id}`, { method: 'DELETE' }),
-  resendWhatsapp: (id) => request(`/invoices/${id}/send-whatsapp`, { method: 'POST' }),
   invoicePdf: (id) => request(`/invoices/${id}/pdf`, { raw: true }),
 }

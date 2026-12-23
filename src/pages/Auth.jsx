@@ -62,7 +62,7 @@ export default function AuthPage() {
           <div style={{ position: 'relative', zIndex: 1 }}>
             <span className="auth-aside-badge">Simple Billing for Everyone</span>
             <h2>Smart Billing for Smart Business.</h2>
-            <p>Simplify your shop with ManaBill. Create GST-compliant invoices, track stock automatically, manage customers, and share receipts on WhatsApp.</p>
+            <p>Simplify your shop with ManaBill. Create GST-compliant invoices, track stock automatically, manage customers, and download PDF receipts to print or share.</p>
           </div>
 
           <div className="auth-perks">
