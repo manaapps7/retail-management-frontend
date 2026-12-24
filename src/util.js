@@ -62,6 +62,14 @@ export function normalizePhone(p) {
   return String(p || '').replace(/\D/g, '').slice(-10)
 }
 
+export function whatsappHref(phone, text = '') {
+  let digits = String(phone || '').replace(/\D/g, '')
+  if (!digits) return null
+  if (digits.length === 10) digits = '91' + digits
+  const query = text ? `?text=${encodeURIComponent(text)}` : ''
+  return `https://wa.me/${digits}${query}`
+}
+
 /** Empty strings -> null so optional fields (email, sku...) don't trip validation or unique indexes. */
 export function clean(obj) {
   const out = {}

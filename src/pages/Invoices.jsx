@@ -4,8 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import InvoiceTemplate, { FitPaper, TEMPLATES } from '../InvoiceTemplate.jsx'
 import { useAuth } from '../auth.jsx'
-import { clean, dateTime, money, moneyCompact, num, qty, relativeDate, useLoad } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, statusKind, useToast, waKind, waLabel } from '../ui.jsx'
+import { clean, dateTime, money, moneyCompact, num, qty, relativeDate, useLoad, whatsappHref } from '../util.js'
+import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, statusKind, useToast } from '../ui.jsx'
 
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Other']
 let lineKey = 0
@@ -24,7 +24,6 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
   const [discount, setDiscount] = useState('')
   const [method, setMethod] = useState('Cash')
   const [notes, setNotes] = useState('')
-  const [sendWa, setSendWa] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -73,10 +72,8 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
         })),
         discount: num(discount),
         ...clean({ payment_method: method, notes }),
-        send_whatsapp: sendWa,
       })
-      if (inv.whatsapp_status === 'failed' && sendWa) toast(`Invoice ${inv.invoice_number} created, but WhatsApp failed: ${inv.whatsapp_error || 'unknown error'}`, 'warn')
-      else toast(`Invoice ${inv.invoice_number} created${inv.whatsapp_status === 'sent' ? ' and sent on WhatsApp' : ''}`)
+      toast(`Invoice ${inv.invoice_number} created`)
       onCreated(inv)
     } catch (err) {
       setError(err.message)
@@ -158,18 +155,12 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
         </div>
       </div>
 
-      <div className="row-between" style={{ paddingTop: 4 }}>
-        <label className="check">
-          <input type="checkbox" checked={sendWa} onChange={(e) => setSendWa(e.target.checked)} />
-          <span>Send receipt on WhatsApp</span>
-        </label>
-        <div className="row">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy || !stock?.length}>
-            <Icon name="check" size={15} />
-            {busy ? 'Creating…' : 'Generate invoice'}
-          </button>
-        </div>
+      <div className="actions" style={{ paddingTop: 4 }}>
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy || !stock?.length}>
+          <Icon name="check" size={15} />
+          {busy ? 'Creating…' : 'Generate invoice'}
+        </button>
       </div>
     </form>
   )
@@ -194,8 +185,8 @@ function Detail({ id, cur, onChanged, onClose }) {
   async function act(name, fn, okMsg) {
     setBusy(name)
     try {
-      const res = await fn()
-      if (okMsg) toast(typeof okMsg === 'function' ? okMsg(res) : okMsg, res?.whatsapp_status === 'failed' && name === 'wa' ? 'warn' : 'ok')
+      await fn()
+      if (okMsg) toast(okMsg)
       await reload()
       onChanged()
     } catch (e) {
@@ -240,12 +231,24 @@ function Detail({ id, cur, onChanged, onClose }) {
 
   const cancelled = inv.status === 'cancelled'
   const props = { business: me.business, invoice: inv, cur }
+  const waText = [
+    `Hello ${inv.customer?.name || 'Customer'},`,
+    `Here is your invoice from ${me.business.name}.`,
+    ``,
+    `Invoice: ${inv.invoice_number}`,
+    `Date: ${dateTime(inv.created_at)}`,
+    `Total: ${money(inv.total, cur)}`,
+    `Status: ${inv.status.charAt(0).toUpperCase() + inv.status.slice(1)}`,
+    ``,
+    `Thank you for your business!`,
+  ].join('\n')
+  const waHref = whatsappHref(inv.customer?.phone, waText)
+
   return (
     <>
       <div className="pv-top">
         <div className="row">
           <Badge kind={statusKind[inv.status]} dot>{inv.status}</Badge>
-          <Badge kind={waKind[inv.whatsapp_status]} dot>WhatsApp: {waLabel[inv.whatsapp_status]}</Badge>
         </div>
         <div className="seg" role="tablist" aria-label="Invoice template">
           {TEMPLATES.map((t) => (
@@ -253,26 +256,28 @@ function Detail({ id, cur, onChanged, onClose }) {
           ))}
         </div>
       </div>
-      {inv.whatsapp_status === 'failed' && inv.whatsapp_error && (
-        <div className="note err"><Icon name="alert" size={16} /><span>{inv.whatsapp_error}</span></div>
-      )}
 
       <div className="pv-top">
         <div className="row">
           <button className="btn primary sm" disabled={!!busy} onClick={print}>
             <Icon name="printer" size={15} /> Print
           </button>
-          <button className="btn sm" disabled={!!busy} onClick={downloadPdf}>
+          <button className="btn soft sm" disabled={!!busy} onClick={downloadPdf}>
             <Icon name="download" size={15} /> {busy === 'pdf' ? 'Preparing…' : 'Download PDF'}
           </button>
-          {!cancelled && (
-            <button className="btn sm" disabled={!!busy} onClick={() => act('wa', () => api.resendWhatsapp(id), (r) => (r.whatsapp_status === 'sent' ? 'Sent on WhatsApp' : 'WhatsApp failed: ' + (r.whatsapp_error || 'unknown error')))}>
-              <Icon name="message" size={15} />
-              {busy === 'wa' ? 'Sending…' : inv.whatsapp_status === 'sent' ? 'Resend WhatsApp' : 'Send WhatsApp'}
-            </button>
+          {waHref && !cancelled && (
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noreferrer"
+              className="btn whatsapp sm"
+              onClick={() => toast('WhatsApp opened — attach the downloaded PDF if needed')}
+            >
+              <Icon name="message" size={15} /> Send in WhatsApp
+            </a>
           )}
           {inv.status === 'issued' && (
-            <button className="btn sm soft" disabled={!!busy} onClick={() => act('paid', () => api.updateInvoice(id, { status: 'paid' }), 'Marked as paid')}>
+            <button className="btn sm" disabled={!!busy} onClick={() => act('paid', () => api.updateInvoice(id, { status: 'paid' }), 'Marked as paid')}>
               <Icon name="checkCircle" size={15} /> Mark paid
             </button>
           )}
@@ -362,7 +367,7 @@ export default function Invoices() {
 
   return (
     <>
-      <PageHead title="Invoices" sub="Bill customers, print receipts, and share via WhatsApp.">
+      <PageHead title="Invoices" sub="Bill customers, print receipts, and download PDFs.">
         <button className="btn primary" onClick={() => setModal({ type: 'new' })}>
           <Icon name="plus" size={16} strokeWidth={2.4} />
           New invoice
@@ -428,7 +433,6 @@ export default function Invoices() {
                 <th>Customer</th>
                 <th>Date</th>
                 <th>Status</th>
-                <th>WhatsApp</th>
                 <th className="r">Total</th>
               </tr>
             </thead>
@@ -450,7 +454,6 @@ export default function Invoices() {
                     <div style={{ fontSize: 11.5 }}>{dateTime(i.created_at)}</div>
                   </td>
                   <td data-label="Status"><Badge kind={statusKind[i.status]} dot>{i.status}</Badge></td>
-                  <td data-label="WhatsApp"><Badge kind={waKind[i.whatsapp_status]} dot>{waLabel[i.whatsapp_status]}</Badge></td>
                   <td data-label="Total" className="r mono strong nowrap">{money(i.total, cur)}</td>
                 </tr>
               ))}
@@ -471,7 +474,7 @@ export default function Invoices() {
         </Modal>
       )}
       {modal?.type === 'view' && (
-        <Modal title="Invoice preview" subtitle="Print, download PDF, or share on WhatsApp." xl onClose={() => setModal(null)}>
+        <Modal title="Invoice preview" subtitle="Print or download the PDF receipt to share manually." xl onClose={() => setModal(null)}>
           <Detail id={modal.id} cur={cur} onChanged={reload} onClose={() => setModal(null)} />
         </Modal>
       )}

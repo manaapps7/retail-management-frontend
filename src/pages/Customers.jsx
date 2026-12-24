@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { clean, dateTime, money, moneyCompact, normalizePhone, num, relativeDate, useDebounced, useLoad } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, statusKind, useToast } from '../ui.jsx'
+import { clean, money, moneyCompact, normalizePhone, num, relativeDate, useDebounced, useLoad } from '../util.js'
+import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useToast } from '../ui.jsx'
 
-function CustomerForm({ customer, onDone, onClose }) {
+export function CustomerForm({ customer, onDone, onClose }) {
   const toast = useToast()
   const [f, setF] = useState({
     name: customer?.name ?? '',
@@ -61,154 +61,9 @@ function CustomerForm({ customer, onDone, onClose }) {
   )
 }
 
-function CustomerDrawer({ customer, cur, onEdit, onDelete, onClose }) {
-  const navigate = useNavigate()
-  const toast = useToast()
-  const { data, loading, error } = useLoad(() => api.customerInvoices(customer.id), [customer.id])
-
-  const summary = useMemo(() => {
-    const list = data || []
-    const live = list.filter((i) => i.status !== 'cancelled')
-    const spent = live.reduce((t, i) => t + num(i.total), 0)
-    const due = live.filter((i) => i.status === 'issued').reduce((t, i) => t + num(i.total), 0)
-    return { count: live.length, spent, due, avg: live.length ? spent / live.length : 0 }
-  }, [data])
-
-  const copyPhone = async () => {
-    try {
-      await navigator.clipboard.writeText(customer.phone)
-      toast('Phone number copied')
-    } catch {
-      toast('Could not copy phone number', 'err')
-    }
-  }
-
-  const digits = String(customer.phone || '').replace(/\D/g, '')
-  const waHref = digits ? `https://wa.me/${digits.length === 10 ? '91' + digits : digits}` : null
-
-  return (
-    <>
-      <div className="profile-hero">
-        <Avatar name={customer.name} size={52} />
-        <div className="info">
-          <h4>{customer.name}</h4>
-          <p>{customer.phone}</p>
-        </div>
-        <button type="button" className="btn sm" onClick={onEdit}>
-          <Icon name="edit" size={14} /> Edit
-        </button>
-      </div>
-
-      <div className="profile-actions">
-        <button
-          type="button"
-          className="btn primary sm"
-          onClick={() => {
-            onClose()
-            navigate(`/invoices?new=1&phone=${encodeURIComponent(customer.phone)}&name=${encodeURIComponent(customer.name)}`)
-          }}
-        >
-          <Icon name="plus" size={14} strokeWidth={2.4} /> New invoice
-        </button>
-        <a href={`tel:${customer.phone}`} className="btn sm">
-          <Icon name="phone" size={14} /> Call
-        </a>
-        {waHref && (
-          <a href={waHref} target="_blank" rel="noreferrer" className="btn sm">
-            <Icon name="message" size={14} /> WhatsApp
-          </a>
-        )}
-        <button type="button" className="btn sm" onClick={copyPhone}>
-          <Icon name="copy" size={14} /> Copy
-        </button>
-        <button type="button" className="btn sm danger" onClick={onDelete}>
-          <Icon name="trash" size={14} /> Delete
-        </button>
-      </div>
-
-      <div className="profile-kpis">
-        <div className="pkpi">
-          <span>Total spent</span>
-          <b>{moneyCompact(summary.spent, cur)}</b>
-        </div>
-        <div className="pkpi">
-          <span>Invoices</span>
-          <b>{summary.count}</b>
-        </div>
-        <div className={'pkpi' + (summary.due > 0 ? ' amber' : '')}>
-          <span>Pending</span>
-          <b>{moneyCompact(summary.due, cur)}</b>
-        </div>
-      </div>
-
-      <div className="info-card">
-        <div className="info-row">
-          <Icon name="phone" size={15} />
-          <div>
-            <div className="lbl">Phone</div>
-            <div className="val mono">{customer.phone}</div>
-          </div>
-        </div>
-        <div className="info-row">
-          <Icon name="mail" size={15} />
-          <div>
-            <div className="lbl">Email</div>
-            <div className="val">{customer.email || <span className="muted">Not provided</span>}</div>
-          </div>
-        </div>
-        <div className="info-row">
-          <Icon name="mapPin" size={15} />
-          <div>
-            <div className="lbl">Address</div>
-            <div className="val">{customer.address || <span className="muted">Not provided</span>}</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <h4 style={{ fontSize: 14, fontWeight: 650 }}>Invoice history</h4>
-        {summary.count > 0 && <span className="muted" style={{ fontSize: 12 }}>Avg {moneyCompact(summary.avg, cur)}</span>}
-      </div>
-
-      <ErrorNote message={error} />
-      {loading ? <Spinner /> : !data?.length ? (
-        <div className="card">
-          <Empty
-            icon="invoices"
-            title="No invoices yet"
-            hint="Invoices billed to this customer will appear here."
-          />
-        </div>
-      ) : (
-        <div className="card" style={{ overflow: 'hidden' }}>
-          {data.map((inv, idx) => (
-            <div
-              key={inv.id}
-              className="watch-item"
-              style={{ cursor: 'pointer', borderTop: idx === 0 ? 0 : undefined }}
-              onClick={() => {
-                onClose()
-                navigate(`/invoices?view=${inv.id}`)
-              }}
-            >
-              <div className="watch-main">
-                <b>{inv.invoice_number}</b>
-                <small>{dateTime(inv.created_at)}</small>
-              </div>
-              <div className="watch-right">
-                <span className="mono strong" style={{ fontSize: 13.5 }}>{money(inv.total, cur)}</span>
-                <Badge kind={statusKind[inv.status]} dot>{inv.status}</Badge>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
-
 export default function Customers() {
   const { me } = useAuth()
+  const navigate = useNavigate()
   const toast = useToast()
   const cur = me.business.currency
 
@@ -216,11 +71,13 @@ export default function Customers() {
   const [filter, setFilter] = useState('all') // all | repeat | email | no_invoices
   const [sort, setSort] = useState('recent') // recent | name | spent | orders
   const [view, setView] = useState('table') // table | grid
-  const [modal, setModal] = useState(null) // {type:'edit'|'view', customer?}
+  const [modal, setModal] = useState(null) // {type:'edit', customer?}
 
   const dq = useDebounced(q)
   const { data: customers, loading, error, reload } = useLoad(() => api.customers({ q: dq, limit: 200 }), [dq])
   const { data: invoices, reload: reloadInvoices } = useLoad(() => api.invoices({ limit: 200 }), [])
+
+  const openCustomer = (c) => navigate(`/customers/${c.id}`, { state: { customer: c } })
 
   const enriched = useMemo(() => {
     const byPhone = {}
@@ -413,7 +270,7 @@ export default function Customers() {
             </thead>
             <tbody>
               {rows.map((c) => (
-                <tr key={c.id} className="click" onClick={() => setModal({ type: 'view', customer: c })}>
+                <tr key={c.id} className="click" onClick={() => openCustomer(c)}>
                   <td data-label="Customer">
                     <div className="cell-person">
                       <Avatar name={c.name} size={36} />
@@ -440,7 +297,7 @@ export default function Customers() {
                   </td>
                   <td data-label="" className="r nowrap" onClick={(e) => e.stopPropagation()}>
                     <div className="row-actions">
-                      <button type="button" className="icon-btn sm" title="View profile" onClick={() => setModal({ type: 'view', customer: c })}>
+                      <button type="button" className="icon-btn sm" title="View profile" onClick={() => openCustomer(c)}>
                         <Icon name="eye" size={16} />
                       </button>
                       <button type="button" className="icon-btn sm" title="Edit customer" onClick={() => setModal({ type: 'edit', customer: c })}>
@@ -459,7 +316,7 @@ export default function Customers() {
       ) : (
         <div className="cust-grid">
           {rows.map((c) => (
-            <div key={c.id} className="card cust-card" onClick={() => setModal({ type: 'view', customer: c })}>
+            <div key={c.id} className="card cust-card" onClick={() => openCustomer(c)}>
               <div className="cust-card-head">
                 <Avatar name={c.name} size={42} />
                 <div className="info">
@@ -487,7 +344,7 @@ export default function Customers() {
               </div>
 
               <div className="cust-card-foot" onClick={(e) => e.stopPropagation()}>
-                <button type="button" className="btn sm soft" onClick={() => setModal({ type: 'view', customer: c })}>
+                <button type="button" className="btn sm soft" onClick={() => openCustomer(c)}>
                   View profile
                 </button>
                 <div className="row-actions">
@@ -511,23 +368,6 @@ export default function Customers() {
           onClose={() => setModal(null)}
         >
           <CustomerForm customer={modal.customer} onDone={done} onClose={() => setModal(null)} />
-        </Modal>
-      )}
-
-      {modal?.type === 'view' && (
-        <Modal
-          drawer
-          title="Customer profile"
-          subtitle="Contact details & invoice history"
-          onClose={() => setModal(null)}
-        >
-          <CustomerDrawer
-            customer={modal.customer}
-            cur={cur}
-            onEdit={() => setModal({ type: 'edit', customer: modal.customer })}
-            onDelete={() => remove(modal.customer)}
-            onClose={() => setModal(null)}
-          />
         </Modal>
       )}
     </>

@@ -43,7 +43,7 @@ function StockForm({ item, onDone, onClose }) {
     <form className="stack" onSubmit={submit}>
       <ErrorNote message={error} />
       <div className="grid2">
-        <Field label="Product name *"><input required value={f.name} onChange={set('name')} placeholder="e.g. Basmati Rice 5kg" autoFocus /></Field>
+        <Field label="Product name *"><input required value={f.name} onChange={set('name')} placeholder="e.g. Product Name" autoFocus /></Field>
         <Field label="SKU / Code"><input value={f.sku} onChange={set('sku')} placeholder="Optional" /></Field>
       </div>
       <div className="grid3">

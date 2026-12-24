@@ -172,10 +172,13 @@ export default function Dashboard() {
     const dueTotal = sum(issued)
     const collectionRate = billedTotal > 0 ? Math.round((paidTotal / billedTotal) * 100) : 0
 
+    const hasPaymentMethods = live.some((i) => Boolean(i.payment_method && String(i.payment_method).trim()))
     const methodMap = {}
-    for (const inv of live) {
-      const m = inv.payment_method || 'Unspecified'
-      methodMap[m] = (methodMap[m] || 0) + num(inv.total)
+    if (hasPaymentMethods) {
+      for (const inv of live) {
+        const m = inv.payment_method ? String(inv.payment_method).trim() : 'Not specified'
+        methodMap[m] = (methodMap[m] || 0) + num(inv.total)
+      }
     }
     const methods = Object.entries(methodMap).sort((a, b) => b[1] - a[1]).slice(0, 4)
 
@@ -200,7 +203,7 @@ export default function Dashboard() {
       liveCount: live.length, paidCount: paid.length, issuedCount: issued.length, cancelledCount: cancelled.length,
       customerCount: data.customers.length,
       stockCount: data.stock.length,
-      lowStock, methods, recentInvoices,
+      lowStock, methods, hasPaymentMethods, recentInvoices,
     }
   }, [data])
 
@@ -341,7 +344,7 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {stats.methods.length > 0 && (
+                {stats.hasPaymentMethods ? (
                   <div className="method-list">
                     <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Payment methods</div>
                     {stats.methods.map(([method, amount]) => {
@@ -358,6 +361,28 @@ export default function Dashboard() {
                         </div>
                       )
                     })}
+                  </div>
+                ) : stats.liveCount > 0 && (
+                  <div className="method-list">
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Collection progress</div>
+                    <div className="method-row">
+                      <div className="method-row-top">
+                        <span>Collected ({stats.collectionRate}%)</span>
+                        <b>{moneyCompact(stats.paidTotal, cur)}</b>
+                      </div>
+                      <div className="progress-track">
+                        <div className="progress-fill green" style={{ width: `${Math.max(stats.paidTotal > 0 ? 4 : 0, stats.collectionRate)}%` }} />
+                      </div>
+                    </div>
+                    <div className="method-row">
+                      <div className="method-row-top">
+                        <span>Pending ({100 - stats.collectionRate}%)</span>
+                        <b>{moneyCompact(stats.dueTotal, cur)}</b>
+                      </div>
+                      <div className="progress-track">
+                        <div className="progress-fill amber" style={{ width: `${Math.max(stats.dueTotal > 0 ? 4 : 0, 100 - stats.collectionRate)}%` }} />
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

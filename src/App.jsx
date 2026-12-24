@@ -8,7 +8,9 @@ import Dashboard from './pages/Dashboard.jsx'
 import Invoices from './pages/Invoices.jsx'
 import Stock from './pages/Stock.jsx'
 import Customers from './pages/Customers.jsx'
+import CustomerDetail from './pages/CustomerDetail.jsx'
 import Settings from './pages/Settings.jsx'
+import NotFound from './pages/NotFound.jsx'
 
 function Layout() {
   const { me, logout } = useAuth()
@@ -47,7 +49,7 @@ function Layout() {
             <img src="/logo.png" alt="ManaApps Logo" className="brand-logo-img" />
             <div className="brand-text">
               <span>ManaBill</span>
-              <small>by ManaApps · {me.business.currency}</small>
+              <small>by ManaApps</small>
             </div>
           </div>
           {navOpen && (
@@ -87,9 +89,11 @@ function Layout() {
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/stock" element={<Stock />} />
           <Route path="/customers" element={<Customers />} />
+          <Route path="/customers/:id" element={<CustomerDetail />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/business" element={<Navigate to="/settings?tab=business" replace />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/404" element={<NotFound />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     </div>
@@ -98,8 +102,15 @@ function Layout() {
 
 export default function App() {
   const { sess, me, loading, error, reloadMe, logout } = useAuth()
+  const { pathname } = useLocation()
 
-  if (!sess) return <AuthPage />
+  if (!sess) {
+    const authPaths = ['/', '/login', '/signup', '/forgot-password', '/reset-password']
+    if (!authPaths.includes(pathname)) {
+      return <NotFound fullScreen homeTo="/login" homeLabel="Go to Login" />
+    }
+    return <AuthPage />
+  }
   if (loading) return <Center><Spinner /></Center>
   if (error) {
     return (

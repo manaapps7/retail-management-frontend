@@ -30,6 +30,7 @@ const ICON_PATHS = {
   clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
   trendUp: <><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></>,
   wallet: <><path d="M21 12V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5Z" /><path d="M16 12h5v4h-5a2 2 0 0 1 0-4Z" /></>,
+  arrowLeft: <><path d="M19 12H5M12 19l-7-7 7-7" /></>,
   arrowRight: <><path d="M5 12h14M12 5l7 7-7 7" /></>,
   arrowUpRight: <><path d="M7 17 17 7M7 7h10v10" /></>,
   chevronRight: <polyline points="9 18 15 12 9 6" />,
@@ -237,5 +238,3 @@ export function ErrorNote({ message, onRetry }) {
 }
 
 export const statusKind = { issued: 'blue', paid: 'green', cancelled: 'gray' }
-export const waKind = { sent: 'green', failed: 'red', not_sent: 'gray' }
-export const waLabel = { sent: 'Sent', failed: 'Failed', not_sent: 'Not sent' }
