@@ -49,7 +49,7 @@ function Layout() {
             <img src="/logo.png" alt="ManaApps Logo" className="brand-logo-img" />
             <div className="brand-text">
               <span>ManaBill</span>
-              <small>by ManaApps · {me.business.currency}</small>
+              <small>by ManaApps</small>
             </div>
           </div>
           {navOpen && (
@@ -105,9 +105,9 @@ export default function App() {
   const { pathname } = useLocation()
 
   if (!sess) {
-    const authPaths = ['/', '/login', '/signup']
+    const authPaths = ['/', '/login', '/signup', '/forgot-password', '/reset-password']
     if (!authPaths.includes(pathname)) {
-      return <NotFound fullScreen homeTo="/" homeLabel="Go to Login" />
+      return <NotFound fullScreen homeTo="/login" homeLabel="Go to Login" />
     }
     return <AuthPage />
   }

@@ -74,7 +74,30 @@ export const api = {
   signup: (email, password) => request('/auth/signup', { method: 'POST', body: { email, password }, auth: false }),
   resend: (email) => request('/auth/resend-confirmation', { method: 'POST', body: { email }, auth: false }),
   login: (email, password) => request('/auth/login', { method: 'POST', body: { email, password }, auth: false }),
+  forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: { email }, auth: false }),
   changePassword: (new_password) => request('/auth/change-password', { method: 'POST', body: { new_password } }),
+  resetPasswordWithToken: async (access_token, new_password) => {
+    let r
+    try {
+      r = await fetch(BASE + '/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access_token },
+        body: JSON.stringify({ new_password }),
+      })
+    } catch {
+      throw new ApiError('Cannot reach the server. Is the backend running?', 0)
+    }
+    if (!r.ok) {
+      let msg = r.statusText || 'Request failed'
+      try {
+        const j = await r.json()
+        if (typeof j.detail === 'string') msg = j.detail
+        else if (Array.isArray(j.detail)) msg = j.detail.map((d) => d.msg).join('; ')
+      } catch { /* not json */ }
+      throw new ApiError(msg, r.status)
+    }
+    return r.status === 204 ? null : r.json()
+  },
   // user + business
   me: () => request('/users/me'),
   deleteMe: () => request('/users/me', { method: 'DELETE' }),
