@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { clean, money, moneyCompact, normalizePhone, num, relativeDate, useDebounced, useLoad } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useToast } from '../ui.jsx'
+import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useFormValidation, useToast } from '../ui.jsx'
 
 export function CustomerForm({ customer, onDone, onClose }) {
   const toast = useToast()
@@ -15,10 +15,12 @@ export function CustomerForm({ customer, onDone, onClose }) {
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const { errors, validate, clear } = useFormValidation()
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); clear(k) }
 
   async function submit(e) {
     e.preventDefault()
+    if (!validate(e.currentTarget)) return
     setBusy(true)
     setError('')
     try {
@@ -35,21 +37,21 @@ export function CustomerForm({ customer, onDone, onClose }) {
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" noValidate onSubmit={submit}>
       <ErrorNote message={error} />
       <div className="grid2">
-        <Field label="Full name *">
-          <input required value={f.name} onChange={set('name')} placeholder="Aarav Sharma" autoFocus />
+        <Field label="Full name *" error={errors.name}>
+          <input name="name" required value={f.name} onChange={set('name')} placeholder="Aarav Sharma" autoFocus />
         </Field>
-        <Field label="Phone number *" hint="Used to match returning buyers.">
-          <input required value={f.phone} onChange={set('phone')} placeholder="+91 98765 43210" />
+        <Field label="Phone number *" error={errors.phone} hint="Used to match returning buyers.">
+          <input name="phone" required value={f.phone} onChange={set('phone')} placeholder="+91 98765 43210" />
         </Field>
       </div>
-      <Field label="Email address">
-        <input type="email" value={f.email} onChange={set('email')} placeholder="customer@example.com" />
+      <Field label="Email address" error={errors.email}>
+        <input name="email" type="email" value={f.email} onChange={set('email')} placeholder="customer@example.com" />
       </Field>
       <Field label="Billing address">
-        <textarea value={f.address} onChange={set('address')} placeholder="Street, area, city, PIN code" />
+        <textarea name="address" value={f.address} onChange={set('address')} placeholder="Street, area, city, PIN code" />
       </Field>
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>

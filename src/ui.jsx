@@ -164,13 +164,72 @@ export function Modal({ title, subtitle, onClose, children, wide, xl, drawer }) 
   )
 }
 
-export function Field({ label, hint, children, className = '' }) {
+export function Field({ label, hint, error, children, className = '' }) {
   return (
-    <label className={'field ' + className}>
-      <span>{label}</span>
+    <label className={'field ' + (error ? 'has-error ' : '') + className}>
+      {label && <span>{label}</span>}
       {children}
-      {hint && <small>{hint}</small>}
+      {error ? (
+        <span className="field-err" role="alert">
+          <Icon name="alert" size={13} />
+          <span>{error}</span>
+        </span>
+      ) : (
+        hint && <small>{hint}</small>
+      )}
     </label>
+  )
+}
+
+/** Friendly inline form validation replacing native browser tooltips ("Please fill in this field"). */
+export function useFormValidation() {
+  const [errors, setErrors] = useState({})
+
+  const validate = useCallback((form) => {
+    if (!form) return true
+    const next = {}
+    let firstInvalid = null
+    const fields = form.querySelectorAll('input, select, textarea')
+    for (const el of fields) {
+      if (el.disabled || el.type === 'hidden') continue
+      const key = el.name || el.getAttribute('data-field') || ''
+      if (!key) continue
+      if (!el.validity.valid) {
+        let msg = 'Please check this field'
+        const v = el.validity
+        if (v.valueMissing) msg = el.tagName === 'SELECT' ? 'Please select an option' : 'Required — please fill this in'
+        else if (v.typeMismatch && el.type === 'email') msg = 'Enter a valid email address'
+        else if (v.tooShort) msg = `Must be at least ${el.minLength} characters`
+        else if (v.tooLong) msg = `Must be at most ${el.maxLength} characters`
+        else if (v.rangeUnderflow) msg = `Value must be at least ${el.min}`
+        else if (v.rangeOverflow) msg = `Value cannot exceed ${el.max}`
+        else if (v.stepMismatch) msg = 'Enter a valid number'
+        next[key] = msg
+        if (!firstInvalid) firstInvalid = el
+      }
+    }
+    setErrors(next)
+    if (firstInvalid) {
+      firstInvalid.focus({ preventScroll: false })
+      return false
+    }
+    return true
+  }, [])
+
+  const clear = useCallback((key) => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: '' } : prev))
+  }, [])
+
+  return { errors, setErrors, validate, clear }
+}
+
+export function FieldError({ message }) {
+  if (!message) return null
+  return (
+    <span className="field-err" role="alert">
+      <Icon name="alert" size={13} />
+      <span>{message}</span>
+    </span>
   )
 }
 

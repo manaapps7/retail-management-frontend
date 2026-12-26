@@ -105,8 +105,9 @@ export default function App() {
   const { pathname } = useLocation()
 
   if (!sess) {
+    const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/'
     const authPaths = ['/', '/login', '/signup', '/forgot-password', '/reset-password']
-    if (!authPaths.includes(pathname)) {
+    if (!authPaths.includes(cleanPath)) {
       return <NotFound fullScreen homeTo="/login" homeLabel="Go to Login" />
     }
     return <AuthPage />

@@ -148,7 +148,11 @@ export default function NotFound({ fullScreen = false, homeTo = '/dashboard', ho
           <Icon name="dashboard" size={16} />
           {homeLabel}
         </Link>
-        <button type="button" className="btn" onClick={() => navigate(-1)}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate(homeTo))}
+        >
           <Icon name="refresh" size={15} />
           Go back
         </button>

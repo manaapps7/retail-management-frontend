@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { Avatar, Badge, ErrorNote, Field, Icon, PageHead, useToast } from '../ui.jsx'
+import { Avatar, Badge, ErrorNote, Field, Icon, PageHead, useFormValidation, useToast } from '../ui.jsx'
 import { BusinessForm } from './Onboarding.jsx'
 
 const TEMPLATE_OPTIONS = [
@@ -22,8 +22,9 @@ function BusinessSection() {
           <Avatar name={b.name} size={48} />
           <div>
             <b>{b.name}</b>
+            {b.slogan && <small style={{ color: 'var(--primary-dark)', fontStyle: 'italic', marginTop: 1 }}>{b.slogan}</small>}
             <small>
-              {[b.owner_name, b.phone, b.gstin ? `GSTIN: ${b.gstin}` : null].filter(Boolean).join(' · ') || 'Add phone, owner or GSTIN below'}
+              {[b.owner_name ? `Prop: ${b.owner_name}` : null, b.phone, b.gstin ? `GSTIN: ${b.gstin}` : null].filter(Boolean).join(' · ') || 'Add phone, owner or GSTIN below'}
             </small>
           </div>
         </div>
@@ -112,9 +113,11 @@ function SecuritySection() {
   const [confirmPw, setConfirmPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { errors, validate, clear } = useFormValidation()
 
   async function submit(e) {
     e.preventDefault()
+    if (!validate(e.currentTarget)) return
     if (pw !== confirmPw) return setError('Passwords do not match.')
     setBusy(true)
     setError('')
@@ -140,29 +143,31 @@ function SecuritySection() {
           </div>
         </div>
         <div className="card-body">
-          <form className="stack" style={{ maxWidth: 460 }} onSubmit={submit}>
+          <form className="stack" noValidate style={{ maxWidth: 460 }} onSubmit={submit}>
             <ErrorNote message={error} />
-            <Field label="New password" hint="Minimum 8 characters">
+            <Field label="New password" error={errors.pw} hint="Minimum 8 characters">
               <input
+                name="pw"
                 type="password"
                 required
                 minLength={8}
                 maxLength={72}
                 autoComplete="new-password"
                 value={pw}
-                onChange={(e) => setPw(e.target.value)}
+                onChange={(e) => { setPw(e.target.value); clear('pw') }}
                 placeholder="Enter new password"
               />
             </Field>
-            <Field label="Confirm new password">
+            <Field label="Confirm new password" error={errors.confirmPw}>
               <input
+                name="confirmPw"
                 type="password"
                 required
                 minLength={8}
                 maxLength={72}
                 autoComplete="new-password"
                 value={confirmPw}
-                onChange={(e) => setConfirmPw(e.target.value)}
+                onChange={(e) => { setConfirmPw(e.target.value); clear('confirmPw') }}
                 placeholder="Re-enter new password"
               />
             </Field>

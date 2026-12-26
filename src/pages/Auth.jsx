@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { Field, Icon } from '../ui.jsx'
+import { Field, Icon, useFormValidation } from '../ui.jsx'
 
 function isAlreadyExistsError(err) {
   if (err?.status === 409) return true
@@ -41,6 +41,7 @@ export default function AuthPage() {
   const [accountExists, setAccountExists] = useState(false)
   const [needsConfirm, setNeedsConfirm] = useState(false)
   const [showMismatch, setShowMismatch] = useState(false)
+  const { errors, setErrors, validate, clear } = useFormValidation()
 
   useEffect(() => {
     const token = getRecoveryToken()
@@ -66,6 +67,7 @@ export default function AuthPage() {
     setAccountExists(false)
     setNeedsConfirm(false)
     setShowMismatch(false)
+    setErrors({})
     setPassword('')
     setConfirmPassword('')
     if (!keepEmail) setEmail('')
@@ -81,6 +83,8 @@ export default function AuthPage() {
     setInfo('')
     setAccountExists(false)
     setShowMismatch(false)
+
+    if (!validate(e.currentTarget)) return
 
     if (mode === 'signup' || mode === 'reset') {
       if (password !== confirmPassword) {
@@ -230,24 +234,25 @@ export default function AuthPage() {
             </div>
           )}
 
-          <form className="stack" onSubmit={submit}>
+          <form className="stack" noValidate onSubmit={submit}>
             {mode !== 'reset' && (
-              <Field label="Email address">
+              <Field label="Email address" error={errors.email}>
                 <input
+                  name="email"
                   type="email"
                   required
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => { setEmail(e.target.value); if (accountExists) setAccountExists(false) }}
+                  onChange={(e) => { setEmail(e.target.value); clear('email'); if (accountExists) setAccountExists(false) }}
                   placeholder="you@shop.com"
                 />
               </Field>
             )}
 
             {mode !== 'forgot' && (
-              <div className="field">
+              <div className={'field' + (errors.password ? ' has-error' : '')}>
                 <div className="row-between" style={{ gap: 8 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)', fontFamily: 'Outfit, sans-serif' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: errors.password ? 'var(--red)' : 'var(--text)', fontFamily: 'Outfit, sans-serif' }}>
                     {mode === 'reset' ? 'New password' : 'Password'}
                   </span>
                   {mode === 'login' && (
@@ -262,40 +267,45 @@ export default function AuthPage() {
                   )}
                 </div>
                 <input
+                  name="password"
                   type="password"
                   required
                   minLength={mode === 'login' ? 1 : 8}
                   maxLength={72}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   value={password}
-                  onChange={(e) => { setPassword(e.target.value); if (showMismatch) setShowMismatch(false) }}
+                  onChange={(e) => { setPassword(e.target.value); clear('password'); if (showMismatch) setShowMismatch(false) }}
                   placeholder="••••••••"
                 />
-                {mode !== 'login' && <small>At least 8 characters</small>}
+                {errors.password ? (
+                  <span className="field-err" role="alert"><Icon name="alert" size={13} /><span>{errors.password}</span></span>
+                ) : (
+                  mode !== 'login' && <small>At least 8 characters</small>
+                )}
               </div>
             )}
 
             {(mode === 'signup' || mode === 'reset') && (
               <Field
                 label={mode === 'reset' ? 'Confirm new password' : 'Confirm password'}
+                error={errors.confirmPassword || (showMismatch && !passwordsMatch ? 'Passwords do not match' : '')}
                 hint={
-                  showMismatch && !passwordsMatch
-                    ? <span style={{ color: 'var(--red)', fontWeight: 600 }}>Passwords do not match</span>
-                    : passwordsMatch
-                      ? <span style={{ color: 'var(--green)', fontWeight: 600 }}>Passwords match</span>
-                      : 'Re-enter your password to confirm'
+                  passwordsMatch
+                    ? <span style={{ color: 'var(--green)', fontWeight: 600 }}>Passwords match</span>
+                    : 'Re-enter your password to confirm'
                 }
               >
                 <input
+                  name="confirmPassword"
                   type="password"
                   required
                   minLength={8}
                   maxLength={72}
                   autoComplete="new-password"
                   value={confirmPassword}
-                  onChange={(e) => { setConfirmPassword(e.target.value); if (showMismatch) setShowMismatch(false) }}
+                  onChange={(e) => { setConfirmPassword(e.target.value); clear('confirmPassword'); if (showMismatch) setShowMismatch(false) }}
                   placeholder="••••••••"
-                  style={showMismatch && !passwordsMatch ? { borderColor: 'var(--red-dot)' } : passwordsMatch ? { borderColor: 'var(--green-dot)' } : undefined}
+                  style={passwordsMatch ? { borderColor: 'var(--green-dot)' } : undefined}
                 />
               </Field>
             )}
