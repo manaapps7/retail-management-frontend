@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import InvoiceTemplate, { FitPaper, TEMPLATES } from '../InvoiceTemplate.jsx'
 import { useAuth } from '../auth.jsx'
-import { clean, dateTime, money, moneyCompact, num, qty, relativeDate, useLoad, whatsappHref } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, statusKind, useToast } from '../ui.jsx'
+import { clean, currencySymbol, dateTime, money, moneyCompact, num, pctOff, qty, relativeDate, useLoad, whatsappHref } from '../util.js'
+import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, statusKind, useFormValidation, useToast } from '../ui.jsx'
 
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Other']
 let lineKey = 0
@@ -16,17 +16,20 @@ const newLine = () => ({ key: ++lineKey, stock_item_id: '', quantity: '1', unit_
 /* ------------------------------------------------------------------ */
 function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClose }) {
   const toast = useToast()
+  const { errors, validate, clear } = useFormValidation()
   const { data: stock, loading, error: stockError } = useLoad(() => api.stock({ limit: 200 }), [])
   const [phone, setPhone] = useState(initialPhone)
   const [name, setName] = useState(initialName)
   const [returning, setReturning] = useState(Boolean(initialPhone && initialName))
   const [lines, setLines] = useState([newLine()])
-  const [discount, setDiscount] = useState('')
+  const [discountMode, setDiscountMode] = useState('percent') // 'percent' | 'amount'
+  const [discountInput, setDiscountInput] = useState('')
   const [method, setMethod] = useState('Cash')
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const sym = currencySymbol(cur).trim()
   const byId = useMemo(() => Object.fromEntries((stock || []).map((s) => [s.id, s])), [stock])
 
   async function lookupPhone() {
@@ -34,6 +37,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
     try {
       const c = await api.customerByPhone(phone.trim())
       setName(c.name)
+      clear('customer_name')
       setReturning(true)
     } catch {
       setReturning(false)
@@ -44,21 +48,48 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
 
   const priced = lines.map((l) => {
     const item = byId[l.stock_item_id]
-    if (!item) return { ...l, sub: 0, tax: 0 }
+    if (!item) return { ...l, sub: 0, mrp: 0, lineOff: 0, lineSave: 0 }
+    const mrp = num(item.cost_price)
     const price = l.unit_price === '' ? num(item.price) : num(l.unit_price)
     const sub = Math.round(num(l.quantity) * price * 100) / 100
-    const tax = Math.round(sub * num(item.tax_percent)) / 100
-    return { ...l, item, price, sub, tax }
+    const lineOff = pctOff(mrp, price)
+    const lineSave = mrp > price ? Math.round((mrp - price) * num(l.quantity) * 100) / 100 : 0
+    return { ...l, item, mrp, price, sub, lineOff, lineSave }
   })
   const subtotal = priced.reduce((a, l) => a + l.sub, 0)
-  const tax = priced.reduce((a, l) => a + l.tax, 0)
-  const total = subtotal + tax - num(discount)
+  const totalMrpSave = priced.reduce((a, l) => a + l.lineSave, 0)
+
+  const rawDisc = Math.max(0, num(discountInput))
+  const discountAmount = discountMode === 'percent'
+    ? Math.round(subtotal * (rawDisc / 100) * 100) / 100
+    : Math.round(rawDisc * 100) / 100
+  const discountPctDisplay = discountMode === 'percent'
+    ? rawDisc
+    : subtotal > 0 ? Math.round((discountAmount / subtotal) * 1000) / 10 : 0
+  const total = subtotal - discountAmount
+
+  const switchDiscountMode = (nextMode) => {
+    if (nextMode === discountMode) return
+    if (discountInput !== '' && subtotal > 0) {
+      if (nextMode === 'amount') {
+        const amt = Math.round(discountAmount)
+        setDiscountInput(amt > 0 ? String(amt) : '')
+      } else {
+        const pct = Math.round((discountAmount / subtotal) * 100)
+        setDiscountInput(pct > 0 ? String(Math.min(100, pct)) : '')
+      }
+    }
+    setDiscountMode(nextMode)
+    clear('discount')
+  }
 
   async function submit(e) {
     e.preventDefault()
     setError('')
+    if (!validate(e.currentTarget)) return
     const filled = lines.filter((l) => l.stock_item_id)
     if (!filled.length) return setError('Add at least one item.')
+    if (discountMode === 'percent' && rawDisc > 100) return setError('Discount percentage cannot exceed 100%.')
     if (total < 0) return setError('Discount cannot exceed the total.')
     setBusy(true)
     try {
@@ -70,7 +101,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
           quantity: num(l.quantity),
           ...(l.unit_price !== '' && num(l.unit_price) !== num(byId[l.stock_item_id].price) ? { unit_price: num(l.unit_price) } : {}),
         })),
-        discount: num(discount),
+        discount: discountAmount,
         ...clean({ payment_method: method, notes }),
       })
       toast(`Invoice ${inv.invoice_number} created`)
@@ -85,7 +116,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
   if (loading) return <Spinner />
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" noValidate onSubmit={submit}>
       <ErrorNote message={stockError || error} />
       {!stock?.length && !stockError && (
         <div className="note info">
@@ -95,20 +126,27 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
       )}
 
       <div className="grid2">
-        <Field label="Customer phone *" hint={returning ? 'Returning customer — name auto-filled' : 'Customer is matched by phone number'}>
-          <input required value={phone} onChange={(e) => { setPhone(e.target.value); setReturning(false) }} onBlur={lookupPhone} placeholder="98765 43210" autoFocus={!initialPhone} />
+        <Field label="Customer phone *" error={errors.customer_phone} hint={returning ? 'Returning customer — name auto-filled' : 'Customer is matched by phone number'}>
+          <input name="customer_phone" required value={phone} onChange={(e) => { setPhone(e.target.value); setReturning(false); clear('customer_phone') }} onBlur={lookupPhone} placeholder="98765 43210" autoFocus={!initialPhone} />
         </Field>
-        <Field label="Customer name *">
-          <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer full name" />
+        <Field label="Customer name *" error={errors.customer_name}>
+          <input name="customer_name" required value={name} onChange={(e) => { setName(e.target.value); clear('customer_name') }} placeholder="Customer full name" />
         </Field>
       </div>
 
       <div>
-        <div className="lineheads"><span>Item</span><span>Qty</span><span>Price</span><span className="r">Amount</span><span /></div>
+        <div className="lineheads"><span>Item</span><span>Qty</span><span className="r">MRP</span><span>Price</span><span className="r">Amount</span><span /></div>
         <div className="lines">
-          {priced.map((l) => (
+          {priced.map((l, idx) => (
             <div className="line" key={l.key}>
-              <select required value={l.stock_item_id} onChange={(e) => setLine(l.key, { stock_item_id: e.target.value, unit_price: '' })} aria-label="Item">
+              <select
+                name={`item_${idx}`}
+                className={errors[`item_${idx}`] ? 'is-invalid' : undefined}
+                required
+                value={l.stock_item_id}
+                onChange={(e) => { setLine(l.key, { stock_item_id: e.target.value, unit_price: '' }); clear(`item_${idx}`) }}
+                aria-label="Item"
+              >
                 <option value="">Select item…</option>
                 {(stock || []).map((s) => (
                   <option key={s.id} value={s.id} disabled={num(s.quantity) <= 0}>
@@ -116,8 +154,36 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
                   </option>
                 ))}
               </select>
-              <input type="number" required min="0.001" step="0.001" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} aria-label="Quantity" />
-              <input type="number" min="0" step="0.01" value={l.unit_price} placeholder={l.item ? String(num(l.item.price)) : ''} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} aria-label="Unit price" />
+              <input
+                name={`qty_${idx}`}
+                className={errors[`qty_${idx}`] ? 'is-invalid' : undefined}
+                type="number"
+                required
+                min="1"
+                step="1"
+                value={l.quantity}
+                onChange={(e) => { setLine(l.key, { quantity: e.target.value }); clear(`qty_${idx}`) }}
+                aria-label="Quantity"
+              />
+              <div className="mrp-cell">
+                {l.mrp > 0 ? (
+                  <>
+                    <span className={l.lineOff > 0 ? 'mrp-strike' : ''}>{money(l.mrp, cur)}</span>
+                    {l.lineOff > 0 && <small>{l.lineOff}% off</small>}
+                  </>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </div>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={l.unit_price}
+                placeholder={l.item ? String(num(l.item.price)) : ''}
+                onChange={(e) => setLine(l.key, { unit_price: e.target.value })}
+                aria-label="Unit price"
+              />
               <div className="amt mono">{money(l.sub, cur)}</div>
               <button type="button" className="icon-btn sm danger" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label="Remove line">
                 <Icon name="x" size={15} />
@@ -125,6 +191,11 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
             </div>
           ))}
         </div>
+        {Object.keys(errors).some((k) => k.startsWith('item_') || k.startsWith('qty_')) && (
+          <div style={{ marginTop: 8 }}>
+            <span className="field-err" role="alert"><Icon name="alert" size={13} /><span>Please select an item and valid quantity for every row.</span></span>
+          </div>
+        )}
         <button type="button" className="btn sm soft" style={{ marginTop: 12 }} onClick={() => setLines((ls) => [...ls, newLine()])}>
           <Icon name="plus" size={14} strokeWidth={2.4} /> Add item
         </button>
@@ -143,12 +214,64 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
           <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note shown on invoice…" /></Field>
         </div>
         <div className="stack">
-          <Field label="Discount"><input type="number" min="0" step="0.01" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" /></Field>
+          <div className={'field' + (errors.discount ? ' has-error' : '')}>
+            <div className="disc-label-row">
+              <span>Discount ({discountMode === 'percent' ? '%' : sym})</span>
+              <div className="disc-toggle" role="group" aria-label="Discount mode">
+                <button
+                  type="button"
+                  className={discountMode === 'percent' ? 'on' : ''}
+                  onClick={() => switchDiscountMode('percent')}
+                >
+                  %
+                </button>
+                <button
+                  type="button"
+                  className={discountMode === 'amount' ? 'on' : ''}
+                  onClick={() => switchDiscountMode('amount')}
+                >
+                  {sym}
+                </button>
+              </div>
+            </div>
+            <input
+              name="discount"
+              type="number"
+              min="0"
+              max={discountMode === 'percent' ? '100' : undefined}
+              step="1"
+              value={discountInput}
+              onChange={(e) => { setDiscountInput(e.target.value); clear('discount') }}
+              placeholder={discountMode === 'percent' ? 'e.g. 10' : '0'}
+            />
+            {errors.discount ? (
+              <span className="field-err" role="alert"><Icon name="alert" size={13} /><span>{errors.discount}</span></span>
+            ) : discountAmount > 0 && subtotal > 0 ? (
+              <small style={{ color: 'var(--green)', fontWeight: 600 }}>
+                {discountMode === 'percent'
+                  ? `Auto discount: ${money(discountAmount, cur)} off subtotal`
+                  : `Equivalent to ${discountPctDisplay}% off subtotal`}
+              </small>
+            ) : (
+              <small>Toggle between % and {sym} discount</small>
+            )}
+          </div>
+
           <div className="card" style={{ padding: 14, background: 'var(--bg)', boxShadow: 'none' }}>
             <div className="totals" style={{ maxWidth: 'none' }}>
               <div><span className="muted">Subtotal</span><span className="mono">{money(subtotal, cur)}</span></div>
-              <div><span className="muted">Tax</span><span className="mono">{money(tax, cur)}</span></div>
-              {num(discount) > 0 && <div><span className="muted">Discount</span><span className="mono">- {money(discount, cur)}</span></div>}
+              {discountAmount > 0 && (
+                <div>
+                  <span className="muted">Discount{discountPctDisplay > 0 ? ` (${discountPctDisplay}%)` : ''}</span>
+                  <span className="mono">- {money(discountAmount, cur)}</span>
+                </div>
+              )}
+              {totalMrpSave > 0 && (
+                <div style={{ color: 'var(--green)', fontWeight: 600 }}>
+                  <span>MRP savings</span>
+                  <span className="mono">{money(totalMrpSave, cur)}</span>
+                </div>
+              )}
               <div className="grand"><span>Total</span><span className="mono">{money(total, cur)}</span></div>
             </div>
           </div>
@@ -166,6 +289,54 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
   )
 }
 
+function buildWhatsappInvoiceText(b, inv, cur) {
+  const sep = '------------------------'
+  const lines = [
+    `Hello ${inv.customer?.name || 'Customer'},`,
+    `Here is your invoice from`,
+    '',
+    `*${b.name}*`,
+  ]
+  if (b.slogan) lines.push(`_${b.slogan}_`)
+  if (b.address) lines.push(b.address.replace(/\r?\n/g, ', '))
+  if (b.owner_name) lines.push(`Prop: ${b.owner_name}`)
+  const contact = [b.phone && `Ph: ${b.phone}`, b.email].filter(Boolean).join(' · ')
+  if (contact) lines.push(contact)
+  if (b.gstin) lines.push(`GSTIN: ${b.gstin}`)
+
+  lines.push(
+    '',
+    sep,
+    `*INVOICE: ${inv.invoice_number}*`,
+    `Date: ${dateTime(inv.created_at)}`,
+    sep,
+    '*ITEMS*',
+  )
+
+  ;(inv.items || []).forEach((it, idx) => {
+    const mrp = num(it.mrp ?? it.cost_price)
+    const price = num(it.unit_price)
+    const q = num(it.quantity)
+    const off = pctOff(mrp, price)
+    const mrpPart = mrp > 0 ? ` - _MRP: ${money(mrp, cur)}${off > 0 ? ` (${off}% off)` : ''}_` : ''
+    lines.push(`${idx + 1}. *${it.name}*${mrpPart} - ${qty(q)} ${it.unit} x ${money(price, cur)} = ${money(it.line_subtotal, cur)}`)
+  })
+
+  lines.push(sep)
+  lines.push(`Subtotal: ${money(inv.subtotal, cur)}`)
+  if (num(inv.tax_total) > 0) lines.push(`Tax: ${money(inv.tax_total, cur)}`)
+  if (num(inv.discount) > 0) {
+    const sub = num(inv.subtotal)
+    const pct = sub > 0 ? Math.round((num(inv.discount) / sub) * 1000) / 10 : 0
+    lines.push(`Discount${pct > 0 ? ` (${pct}%)` : ''}: - ${money(inv.discount, cur)}`)
+  }
+  lines.push(`*TOTAL: ${money(inv.total, cur)}*`)
+
+  if (inv.notes) lines.push(sep, `Note: ${inv.notes}`)
+  lines.push(sep, 'Thank you for your business!')
+  return lines.join('\n')
+}
+
 /* ------------------------------------------------------------------ */
 /* Invoice detail: template preview, print, actions                    */
 /* ------------------------------------------------------------------ */
@@ -175,10 +346,32 @@ function Detail({ id, cur, onChanged, onClose }) {
   const toast = useToast()
   const { me } = useAuth()
   const { data: inv, loading, error, reload } = useLoad(() => api.invoice(id), [id])
+  const { data: stock } = useLoad(() => api.stock({ limit: 200 }), [])
   const [busy, setBusy] = useState('')
   const [tpl, setTpl] = useState(loadTemplate)
   const [receiptH, setReceiptH] = useState(200)
+  const pdfRef = useRef(null)
   const tplInfo = TEMPLATES.find((t) => t.id === tpl) || TEMPLATES[0]
+
+  const enrichedInv = useMemo(() => {
+    if (!inv) return null
+    const byId = {}
+    const byName = {}
+    for (const s of stock || []) {
+      byId[s.id] = s
+      if (s.name) byName[s.name.trim().toLowerCase()] = s
+    }
+    return {
+      ...inv,
+      items: (inv.items || []).map((it) => {
+        const direct = num(it.mrp ?? it.cost_price)
+        if (direct > 0) return { ...it, mrp: direct }
+        const matched = (it.stock_item_id && byId[it.stock_item_id]) || byName[String(it.name || '').trim().toLowerCase()]
+        const fallback = num(matched?.cost_price)
+        return fallback > 0 ? { ...it, mrp: fallback } : it
+      }),
+    }
+  }, [inv, stock])
 
   const pickTemplate = (t) => { setTpl(t); try { localStorage.setItem('rms_template', t) } catch { /* ignore */ } }
 
@@ -199,17 +392,41 @@ function Detail({ id, cur, onChanged, onClose }) {
   async function downloadPdf() {
     setBusy('pdf')
     try {
-      const r = await api.invoicePdf(id)
-      const url = URL.createObjectURL(await r.blob())
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${inv.invoice_number}.pdf`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 10000)
+      const node = pdfRef.current
+      if (!node) throw new Error('Invoice template not ready. Please try again.')
+      if (document.fonts?.ready) await document.fonts.ready
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import('html2canvas'),
+        import('jspdf'),
+      ])
+      const canvas = await html2canvas(node, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        width: 794,
+        windowWidth: 794,
+        logging: false,
+      })
+      const imgData = canvas.toDataURL('image/png')
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+      const pdfW = 210
+      const pdfH = 297
+      const imgH = (canvas.height * pdfW) / canvas.width
+      let remaining = imgH
+      let offsetY = 0
+
+      pdf.addImage(imgData, 'PNG', 0, offsetY, pdfW, imgH, undefined, 'FAST')
+      remaining -= pdfH
+      while (remaining > 1) {
+        offsetY -= pdfH
+        pdf.addPage()
+        pdf.addImage(imgData, 'PNG', 0, offsetY, pdfW, imgH, undefined, 'FAST')
+        remaining -= pdfH
+      }
+      pdf.save(`${inv.invoice_number}.pdf`)
+      toast('PDF downloaded')
     } catch (e) {
-      toast(e.message, 'err')
+      toast(e.message || 'Could not generate PDF', 'err')
     } finally {
       setBusy('')
     }
@@ -230,18 +447,9 @@ function Detail({ id, cur, onChanged, onClose }) {
   if (error) return <ErrorNote message={error} onRetry={reload} />
 
   const cancelled = inv.status === 'cancelled'
-  const props = { business: me.business, invoice: inv, cur }
-  const waText = [
-    `Hello ${inv.customer?.name || 'Customer'},`,
-    `Here is your invoice from ${me.business.name}.`,
-    ``,
-    `Invoice: ${inv.invoice_number}`,
-    `Date: ${dateTime(inv.created_at)}`,
-    `Total: ${money(inv.total, cur)}`,
-    `Status: ${inv.status.charAt(0).toUpperCase() + inv.status.slice(1)}`,
-    ``,
-    `Thank you for your business!`,
-  ].join('\n')
+  const fullInv = enrichedInv || inv
+  const props = { business: me.business, invoice: fullInv, cur }
+  const waText = buildWhatsappInvoiceText(me.business, fullInv, cur)
   const waHref = whatsappHref(inv.customer?.phone, waText)
 
   return (
@@ -271,7 +479,7 @@ function Detail({ id, cur, onChanged, onClose }) {
               target="_blank"
               rel="noreferrer"
               className="btn whatsapp sm"
-              onClick={() => toast('WhatsApp opened — attach the downloaded PDF if needed')}
+              onClick={() => toast('WhatsApp opened with full invoice details')}
             >
               <Icon name="message" size={15} /> Send in WhatsApp
             </a>
@@ -310,6 +518,16 @@ function Detail({ id, cur, onChanged, onClose }) {
         <div className="print-root">
           <style>{`@media print { @page { size: ${tpl === 'receipt' ? `80mm ${receiptH}mm` : 'A4'}; margin: 0; } }`}</style>
           <InvoiceTemplate template={tpl} {...props} />
+        </div>,
+        document.body,
+      )}
+
+      {/* Unscaled off-screen Modern A4 copy captured by Download PDF */}
+      {createPortal(
+        <div className="pdf-capture-root" aria-hidden="true">
+          <div ref={pdfRef} className="pdf-capture-inner">
+            <InvoiceTemplate template="modern" {...props} />
+          </div>
         </div>,
         document.body,
       )}

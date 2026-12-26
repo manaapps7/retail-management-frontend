@@ -1,29 +1,55 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { clean, money, moneyCompact, num, qty, useDebounced, useLoad } from '../util.js'
-import { Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useToast } from '../ui.jsx'
+import { clean, money, moneyCompact, num, pctOff, qty, useDebounced, useLoad } from '../util.js'
+import { Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useFormValidation, useToast } from '../ui.jsx'
 
-function StockForm({ item, onDone, onClose }) {
+function StockForm({ item, cur, onDone, onClose }) {
   const toast = useToast()
+  const { errors, validate, clear } = useFormValidation()
   const [f, setF] = useState({
     name: item?.name ?? '', sku: item?.sku ?? '', unit: item?.unit ?? 'pcs', description: item?.description ?? '',
-    price: item?.price ?? '', cost_price: item?.cost_price ?? '', tax_percent: item?.tax_percent ?? '0',
+    price: item?.price ?? '', cost_price: item?.cost_price ?? '',
     quantity: item?.quantity ?? '0', low_stock_threshold: item?.low_stock_threshold ?? '0',
   })
+  const [priceEdited, setPriceEdited] = useState(Boolean(item && item.price !== '' && item.price !== null))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); clear(k) }
+
+  const onMrpChange = (e) => {
+    const val = e.target.value
+    setF((prev) => ({
+      ...prev,
+      cost_price: val,
+      price: !priceEdited || prev.price === '' ? val : prev.price,
+    }))
+    clear('cost_price')
+    if (!priceEdited || f.price === '') clear('price')
+  }
+
+  const onPriceChange = (e) => {
+    const val = e.target.value
+    setPriceEdited(val !== '')
+    setF((prev) => ({ ...prev, price: val }))
+    clear('price')
+  }
+
+  const mrpNum = num(f.cost_price)
+  const sellNum = num(f.price)
+  const autoDiscPct = pctOff(mrpNum, sellNum)
+  const autoDiscAmt = mrpNum > 0 && sellNum < mrpNum ? Math.round((mrpNum - sellNum) * 100) / 100 : 0
 
   async function submit(e) {
     e.preventDefault()
+    if (!validate(e.currentTarget)) return
     setBusy(true)
     setError('')
     const body = clean({
       ...f,
       price: num(f.price),
-      cost_price: f.cost_price === '' || f.cost_price === null ? null : num(f.cost_price),
-      tax_percent: num(f.tax_percent),
+      cost_price: num(f.cost_price),
+      tax_percent: 0,
       quantity: num(f.quantity),
       low_stock_threshold: num(f.low_stock_threshold),
     })
@@ -40,23 +66,52 @@ function StockForm({ item, onDone, onClose }) {
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" noValidate onSubmit={submit}>
       <ErrorNote message={error} />
       <div className="grid2">
-        <Field label="Product name *"><input required value={f.name} onChange={set('name')} placeholder="e.g. Product Name" autoFocus /></Field>
-        <Field label="SKU / Code"><input value={f.sku} onChange={set('sku')} placeholder="Optional" /></Field>
+        <Field label="Product name *" error={errors.name}>
+          <input name="name" required value={f.name} onChange={set('name')} placeholder="e.g. Product Name" autoFocus />
+        </Field>
+        <Field label="SKU / Code" error={errors.sku}>
+          <input name="sku" value={f.sku} onChange={set('sku')} placeholder="Optional" />
+        </Field>
       </div>
+      <div className="grid2">
+        <Field label="MRP *" error={errors.cost_price} hint="Auto-fills selling price while typing">
+          <input name="cost_price" required type="number" min="0" step="1" value={f.cost_price} onChange={onMrpChange} placeholder="0" />
+        </Field>
+        <Field label="Selling price *" error={errors.price} hint={autoDiscPct > 0 ? `${autoDiscPct}% below MRP` : 'Edit to offer a lower price'}>
+          <input name="price" required type="number" min="0" step="1" value={f.price} onChange={onPriceChange} placeholder="0" />
+        </Field>
+      </div>
+
+      {autoDiscAmt > 0 && (
+        <div className="mrp-banner">
+          <span>Auto discount from MRP</span>
+          <span>{autoDiscPct}% off · Save {money(autoDiscAmt, cur)}</span>
+        </div>
+      )}
+      {mrpNum > 0 && f.price !== '' && sellNum > mrpNum && (
+        <div className="note warn" style={{ marginBottom: 0 }}>
+          <Icon name="alert" size={16} />
+          <span>Selling price is higher than MRP ({money(mrpNum, cur)}).</span>
+        </div>
+      )}
+
       <div className="grid3">
-        <Field label="Selling price *"><input required type="number" min="0" step="0.01" value={f.price} onChange={set('price')} placeholder="0.00" /></Field>
-        <Field label="Cost price"><input type="number" min="0" step="0.01" value={f.cost_price} onChange={set('cost_price')} placeholder="Optional" /></Field>
-        <Field label="Tax %"><input type="number" min="0" max="100" step="0.01" value={f.tax_percent} onChange={set('tax_percent')} /></Field>
+        <Field label="Quantity" error={errors.quantity}>
+          <input name="quantity" type="number" min="0" step="1" value={f.quantity} onChange={set('quantity')} />
+        </Field>
+        <Field label="Unit" error={errors.unit}>
+          <input name="unit" value={f.unit} onChange={set('unit')} placeholder="pcs, kg, box" />
+        </Field>
+        <Field label="Low-stock alert" error={errors.low_stock_threshold}>
+          <input name="low_stock_threshold" type="number" min="0" step="1" value={f.low_stock_threshold} onChange={set('low_stock_threshold')} />
+        </Field>
       </div>
-      <div className="grid3">
-        <Field label="Quantity"><input type="number" min="0" step="0.001" value={f.quantity} onChange={set('quantity')} /></Field>
-        <Field label="Unit"><input value={f.unit} onChange={set('unit')} placeholder="pcs, kg, box" /></Field>
-        <Field label="Low-stock alert"><input type="number" min="0" step="0.001" value={f.low_stock_threshold} onChange={set('low_stock_threshold')} /></Field>
-      </div>
-      <Field label="Description"><textarea value={f.description} onChange={set('description')} placeholder="Optional details…" /></Field>
+      <Field label="Description" error={errors.description}>
+        <textarea name="description" value={f.description} onChange={set('description')} placeholder="Optional details…" />
+      </Field>
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : item ? 'Save changes' : 'Add item'}</button>
@@ -67,6 +122,7 @@ function StockForm({ item, onDone, onClose }) {
 
 function AdjustForm({ item, onDone, onClose }) {
   const toast = useToast()
+  const { errors, validate, clear } = useFormValidation()
   const [delta, setDelta] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,6 +132,7 @@ function AdjustForm({ item, onDone, onClose }) {
 
   async function submit(e) {
     e.preventDefault()
+    if (!validate(e.currentTarget)) return
     setBusy(true)
     setError('')
     try {
@@ -90,7 +147,7 @@ function AdjustForm({ item, onDone, onClose }) {
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" noValidate onSubmit={submit}>
       <ErrorNote message={error} />
       <div className="card" style={{ padding: 14, background: 'var(--bg)', boxShadow: 'none' }}>
         <div className="row-between">
@@ -105,11 +162,11 @@ function AdjustForm({ item, onDone, onClose }) {
           </div>
         </div>
       </div>
-      <Field label="Adjust by *" hint="Use a positive number to add stock or negative to remove.">
-        <input required type="number" step="0.001" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="+10 or -2" autoFocus />
+      <Field label="Adjust by *" error={errors.delta} hint="Use a positive number to add stock or negative to remove.">
+        <input name="delta" required type="number" step="1" value={delta} onChange={(e) => { setDelta(e.target.value); clear('delta') }} placeholder="+10 or -2" autoFocus />
       </Field>
       <Field label="Reason">
-        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Restock, damaged, return, audit…" />
+        <input name="reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Restock, damaged, return, audit…" />
       </Field>
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
@@ -146,7 +203,7 @@ export default function Stock() {
 
   return (
     <>
-      <PageHead title="Stock" sub="Track products, pricing, and inventory levels.">
+      <PageHead title="Stock" sub="Track products, MRP, selling price, and inventory levels.">
         <button className="btn primary" onClick={() => setModal({ type: 'edit' })}>
           <Icon name="plus" size={16} strokeWidth={2.4} />
           Add item
@@ -203,8 +260,8 @@ export default function Stock() {
             <thead>
               <tr>
                 <th>Item</th>
-                <th className="r">Price</th>
-                <th className="r">Tax</th>
+                <th className="r">MRP</th>
+                <th className="r">Selling price</th>
                 <th className="r">In stock</th>
                 <th>Status</th>
                 <th />
@@ -214,14 +271,23 @@ export default function Stock() {
               {data.map((it) => {
                 const isOut = num(it.quantity) <= 0
                 const isLow = !isOut && num(it.low_stock_threshold) > 0 && num(it.quantity) <= num(it.low_stock_threshold)
+                const mrp = num(it.cost_price)
+                const off = pctOff(mrp, it.price)
                 return (
                   <tr key={it.id}>
                     <td data-label="Item">
                       <div className="strong">{it.name}</div>
                       {it.sku && <div className="muted" style={{ fontSize: 12 }}>SKU: {it.sku}</div>}
                     </td>
-                    <td data-label="Price" className="r mono strong">{money(it.price, cur)}</td>
-                    <td data-label="Tax" className="r mono muted">{qty(it.tax_percent)}%</td>
+                    <td data-label="MRP" className="r mono">
+                      {mrp > 0 ? (
+                        <span className={off > 0 ? 'mrp-strike' : 'muted'}>{money(mrp, cur)}</span>
+                      ) : <span className="muted">—</span>}
+                    </td>
+                    <td data-label="Selling price" className="r mono">
+                      <div className="strong">{money(it.price, cur)}</div>
+                      {off > 0 && <div style={{ fontSize: 11, color: 'var(--green)', fontWeight: 700 }}>{off}% off</div>}
+                    </td>
                     <td data-label="In stock" className="r mono nowrap">{qty(it.quantity)} {it.unit}</td>
                     <td data-label="Status">
                       {isOut ? <Badge kind="red" dot>Out</Badge> : isLow ? <Badge kind="amber" dot>Low</Badge> : <Badge kind="green" dot>In stock</Badge>}
@@ -248,10 +314,10 @@ export default function Stock() {
       {modal?.type === 'edit' && (
         <Modal
           title={modal.item ? 'Edit product' : 'Add product'}
-          subtitle={modal.item ? 'Update pricing, tax, or inventory alerts.' : 'Add a new item to your stock catalog.'}
+          subtitle={modal.item ? 'Update MRP, selling price, or inventory alerts.' : 'Add a new item to your stock catalog.'}
           onClose={() => setModal(null)}
         >
-          <StockForm item={modal.item} onDone={done} onClose={() => setModal(null)} />
+          <StockForm item={modal.item} cur={cur} onDone={done} onClose={() => setModal(null)} />
         </Modal>
       )}
       {modal?.type === 'adjust' && (

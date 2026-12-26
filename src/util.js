@@ -2,16 +2,36 @@ import { useCallback, useEffect, useState } from 'react'
 
 export const num = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v))
 
+/** Windows 7-safe currency symbol/prefix (avoids missing ₹ glyph rendering as a blank box). */
+export function currencySymbol(currency = 'INR') {
+  if (currency === 'INR') return 'Rs.'
+  const map = { USD: '$', EUR: '€', GBP: '£', AED: 'AED ' }
+  return map[currency] || `${currency} `
+}
+
 export function money(v, currency = 'INR') {
+  const n = num(v)
+  if (currency === 'INR') {
+    const abs = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(n))
+    return `${n < 0 ? '-' : ''}Rs. ${abs}`
+  }
   try {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(num(v))
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(n)
   } catch {
-    return `${currency} ${num(v).toFixed(2)}`
+    return `${currency} ${n.toFixed(2)}`
   }
 }
 
 export function moneyCompact(v, currency = 'INR') {
   const n = num(v)
+  if (currency === 'INR') {
+    const sign = n < 0 ? '-' : ''
+    const abs = Math.abs(n)
+    if (abs >= 1e7) return `${sign}Rs. ${(abs / 1e7).toFixed(1).replace(/\.0$/, '')}Cr`
+    if (abs >= 1e5) return `${sign}Rs. ${(abs / 1e5).toFixed(1).replace(/\.0$/, '')}L`
+    const formatted = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(abs)
+    return `${sign}Rs. ${formatted}`
+  }
   try {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -25,6 +45,13 @@ export function moneyCompact(v, currency = 'INR') {
 }
 
 export const qty = (v) => String(parseFloat(num(v).toFixed(3)))
+
+export function pctOff(mrp, price) {
+  const m = num(mrp)
+  const p = num(price)
+  if (m <= 0 || p >= m) return 0
+  return Math.round(((m - p) / m) * 1000) / 10
+}
 
 export function dateTime(v) {
   if (!v) return ''

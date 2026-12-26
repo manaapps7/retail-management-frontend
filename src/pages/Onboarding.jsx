@@ -2,25 +2,27 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { clean } from '../util.js'
-import { ErrorNote, Field, Icon } from '../ui.jsx'
+import { ErrorNote, Field, Icon, useFormValidation } from '../ui.jsx'
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED']
 
 export function BusinessForm({ initial, submitLabel, onSubmit }) {
   const [f, setF] = useState({
-    name: '', owner_name: '', phone: '', email: '', address: '', gstin: '', currency: 'INR', invoice_prefix: 'INV',
+    name: '', slogan: '', owner_name: '', phone: '', email: '', address: '', gstin: '', currency: 'INR', invoice_prefix: 'INV',
     ...Object.fromEntries(
-      ['name', 'owner_name', 'phone', 'email', 'address', 'gstin', 'currency', 'invoice_prefix']
+      ['name', 'slogan', 'owner_name', 'phone', 'email', 'address', 'gstin', 'currency', 'invoice_prefix']
         .filter((k) => initial && k in initial)
         .map((k) => [k, initial[k] ?? '']),
     ),
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const { errors, validate, clear } = useFormValidation()
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); clear(k) }
 
   async function submit(e) {
     e.preventDefault()
+    if (!validate(e.currentTarget)) return
     setBusy(true)
     setError('')
     try {
@@ -33,28 +35,31 @@ export function BusinessForm({ initial, submitLabel, onSubmit }) {
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" noValidate onSubmit={submit}>
       <ErrorNote message={error} />
-      <Field label="Business name *">
-        <input required value={f.name} onChange={set('name')} placeholder="Sharma Traders" />
+      <Field label="Business name *" error={errors.name}>
+        <input name="name" required value={f.name} onChange={set('name')} placeholder="Sharma Traders" />
+      </Field>
+      <Field label="Slogan / custom line" hint="Optional tagline shown right below your business name on invoices">
+        <input name="slogan" maxLength={120} value={f.slogan} onChange={set('slogan')} placeholder="Quality products at the best price" />
       </Field>
       <div className="grid2">
-        <Field label="Owner name"><input value={f.owner_name} onChange={set('owner_name')} placeholder="Optional" /></Field>
-        <Field label="Phone"><input value={f.phone} onChange={set('phone')} placeholder="+91 98765 43210" /></Field>
+        <Field label="Owner name"><input name="owner_name" value={f.owner_name} onChange={set('owner_name')} placeholder="Optional" /></Field>
+        <Field label="Phone"><input name="phone" value={f.phone} onChange={set('phone')} placeholder="+91 98765 43210" /></Field>
       </div>
       <div className="grid2">
-        <Field label="Business email"><input type="email" value={f.email} onChange={set('email')} placeholder="billing@shop.com" /></Field>
-        <Field label="GSTIN"><input value={f.gstin} maxLength={20} onChange={set('gstin')} placeholder="Optional" /></Field>
+        <Field label="Business email" error={errors.email}><input name="email" type="email" value={f.email} onChange={set('email')} placeholder="billing@shop.com" /></Field>
+        <Field label="GSTIN"><input name="gstin" value={f.gstin} maxLength={20} onChange={set('gstin')} placeholder="Optional" /></Field>
       </div>
-      <Field label="Address"><textarea value={f.address} onChange={set('address')} placeholder="Shop address shown on invoices" /></Field>
+      <Field label="Address"><textarea name="address" value={f.address} onChange={set('address')} placeholder="Shop address shown on invoices" /></Field>
       <div className="grid2">
         <Field label="Currency">
-          <select value={f.currency} onChange={set('currency')}>
+          <select name="currency" value={f.currency} onChange={set('currency')}>
             {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
           </select>
         </Field>
-        <Field label="Invoice prefix" hint="Invoices are numbered like INV-00001">
-          <input required maxLength={10} value={f.invoice_prefix} onChange={set('invoice_prefix')} />
+        <Field label="Invoice prefix *" error={errors.invoice_prefix} hint="Invoices are numbered like INV-00001">
+          <input name="invoice_prefix" required maxLength={10} value={f.invoice_prefix} onChange={set('invoice_prefix')} />
         </Field>
       </div>
       <div className="actions">

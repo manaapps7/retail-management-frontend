@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { amountInWords, dateTime, money, num, qty } from './util.js'
+import { amountInWords, dateTime, money, num, pctOff, qty } from './util.js'
 
 export const TEMPLATES = [
   { id: 'modern', label: 'Modern', width: 794, page: 'A4' },
@@ -11,17 +11,48 @@ const Stamp = ({ status }) => (status === 'cancelled' ? null : <span className={
 const Watermark = ({ status }) => (status === 'cancelled' ? <div className="watermark">CANCELLED</div> : null)
 
 function bizLines(b) {
-  return [b.address, [b.phone, b.email].filter(Boolean).join('  ·  '), b.gstin && `GSTIN: ${b.gstin}`].filter(Boolean)
+  return [
+    b.address,
+    b.owner_name && `Prop: ${b.owner_name}`,
+    [b.phone, b.email].filter(Boolean).join('  ·  '),
+    b.gstin && `GSTIN: ${b.gstin}`,
+  ].filter(Boolean)
+}
+
+function itemMrp(it) {
+  const m = num(it.mrp ?? it.cost_price)
+  return m > 0 ? m : 0
+}
+
+function mrpSavings(items) {
+  return items.reduce((sum, it) => {
+    const m = itemMrp(it)
+    const p = num(it.unit_price)
+    if (m > p) return sum + (m - p) * num(it.quantity)
+    return sum
+  }, 0)
+}
+
+function discountLabel(inv) {
+  const d = num(inv.discount)
+  const sub = num(inv.subtotal)
+  if (d <= 0 || sub <= 0) return 'Discount'
+  const pct = Math.round((d / sub) * 1000) / 10
+  return `Discount (${pct}%)`
 }
 
 /* ------------------------------ Modern ------------------------------ */
 function Modern({ business: b, invoice: inv, cur }) {
+  const hasMrp = inv.items.some((it) => itemMrp(it) > 0)
+  const saved = mrpSavings(inv.items)
+
   return (
     <div className="paper paper-a4 t-modern">
       <Watermark status={inv.status} />
       <div className="m-head">
         <div>
           <div className="m-biz">{b.name}</div>
+          {b.slogan && <div className="m-slogan">{b.slogan}</div>}
           <div className="m-sub">{bizLines(b).join('\n')}</div>
         </div>
         <div className="m-title">
@@ -45,19 +76,32 @@ function Modern({ business: b, invoice: inv, cur }) {
 
       <table>
         <thead>
-          <tr><th style={{ width: 36 }}>#</th><th>Item</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Tax</th><th className="r">Amount</th></tr>
+          <tr>
+            <th style={{ width: 32 }}>#</th>
+            <th>Item</th>
+            <th className="r">Qty</th>
+            {hasMrp && <th className="r">MRP</th>}
+            <th className="r">Rate</th>
+            {hasMrp && <th className="r">Disc.</th>}
+            <th className="r">Amount</th>
+          </tr>
         </thead>
         <tbody>
-          {inv.items.map((it, i) => (
-            <tr key={it.id}>
-              <td style={{ color: '#9ca3af' }}>{i + 1}</td>
-              <td><b>{it.name}</b></td>
-              <td className="r mono">{qty(it.quantity)} {it.unit}</td>
-              <td className="r mono">{money(it.unit_price, cur)}</td>
-              <td className="r mono" style={{ color: '#6b7280' }}>{qty(it.tax_percent)}%</td>
-              <td className="r mono"><b>{money(it.line_subtotal, cur)}</b></td>
-            </tr>
-          ))}
+          {inv.items.map((it, i) => {
+            const mrp = itemMrp(it)
+            const off = pctOff(mrp, it.unit_price)
+            return (
+              <tr key={it.id}>
+                <td style={{ color: '#9ca3af' }}>{i + 1}</td>
+                <td><b>{it.name}</b></td>
+                <td className="r mono">{qty(it.quantity)} {it.unit}</td>
+                {hasMrp && <td className="r mono" style={{ color: '#64748b' }}>{mrp > 0 ? money(mrp, cur) : '—'}</td>}
+                <td className="r mono">{money(it.unit_price, cur)}</td>
+                {hasMrp && <td className="r mono" style={{ color: off > 0 ? '#047857' : '#94a3b8' }}>{off > 0 ? `${off}%` : '—'}</td>}
+                <td className="r mono"><b>{money(it.line_subtotal, cur)}</b></td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
 
@@ -65,11 +109,16 @@ function Modern({ business: b, invoice: inv, cur }) {
         <div className="m-note">
           {inv.notes && <p><b>Notes</b><br />{inv.notes}</p>}
           {cur === 'INR' && <p style={{ marginTop: inv.notes ? 12 : 0 }}><b>Amount in words</b><br />{amountInWords(inv.total)}</p>}
+          {saved > 0 && (
+            <p style={{ marginTop: 12, color: '#047857', fontWeight: 700 }}>
+              You saved {money(saved, cur)} on MRP!
+            </p>
+          )}
         </div>
         <div className="m-totals">
           <div><span>Subtotal</span><span className="mono">{money(inv.subtotal, cur)}</span></div>
-          <div><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>
-          {num(inv.discount) > 0 && <div><span>Discount</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
+          {num(inv.tax_total) > 0 && <div><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>}
+          {num(inv.discount) > 0 && <div><span>{discountLabel(inv)}</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
           <div className="grand"><span>Total</span><span className="mono">{money(inv.total, cur)}</span></div>
         </div>
       </div>
@@ -82,6 +131,9 @@ function Modern({ business: b, invoice: inv, cur }) {
 
 /* ------------------------------ Classic ------------------------------ */
 function Classic({ business: b, invoice: inv, cur }) {
+  const hasMrp = inv.items.some((it) => itemMrp(it) > 0)
+  const saved = mrpSavings(inv.items)
+
   return (
     <div className="paper paper-a4 t-classic">
       <Watermark status={inv.status} />
@@ -90,6 +142,7 @@ function Classic({ business: b, invoice: inv, cur }) {
         <div className="c-top">
           <div>
             <div className="c-biz">{b.name}</div>
+            {b.slogan && <div className="c-slogan">{b.slogan}</div>}
             {bizLines(b).map((l) => <div key={l}>{l}</div>)}
           </div>
           <div>
@@ -114,31 +167,45 @@ function Classic({ business: b, invoice: inv, cur }) {
 
         <table>
           <thead>
-            <tr><th style={{ width: 34 }}>#</th><th>Description</th><th className="r">Qty</th><th className="r">Rate</th><th className="r">Tax %</th><th className="r">Amount</th></tr>
+            <tr>
+              <th style={{ width: 32 }}>#</th>
+              <th>Description</th>
+              <th className="r">Qty</th>
+              {hasMrp && <th className="r">MRP</th>}
+              <th className="r">Rate</th>
+              {hasMrp && <th className="r">Disc.</th>}
+              <th className="r">Amount</th>
+            </tr>
           </thead>
           <tbody>
-            {inv.items.map((it, i) => (
-              <tr key={it.id}>
-                <td>{i + 1}</td>
-                <td>{it.name}</td>
-                <td className="r mono">{qty(it.quantity)} {it.unit}</td>
-                <td className="r mono">{money(it.unit_price, cur)}</td>
-                <td className="r mono">{qty(it.tax_percent)}</td>
-                <td className="r mono">{money(it.line_subtotal, cur)}</td>
-              </tr>
-            ))}
+            {inv.items.map((it, i) => {
+              const mrp = itemMrp(it)
+              const off = pctOff(mrp, it.unit_price)
+              return (
+                <tr key={it.id}>
+                  <td>{i + 1}</td>
+                  <td>{it.name}</td>
+                  <td className="r mono">{qty(it.quantity)} {it.unit}</td>
+                  {hasMrp && <td className="r mono">{mrp > 0 ? money(mrp, cur) : '—'}</td>}
+                  <td className="r mono">{money(it.unit_price, cur)}</td>
+                  {hasMrp && <td className="r mono">{off > 0 ? `${off}%` : '—'}</td>}
+                  <td className="r mono">{money(it.line_subtotal, cur)}</td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
 
         <div className="c-sum">
           <div>
             {cur === 'INR' && <><label>Amount in words</label><div>{amountInWords(inv.total)}</div></>}
+            {saved > 0 && <div style={{ marginTop: 8 }}><b>MRP Savings:</b> {money(saved, cur)}</div>}
             {inv.notes && <div style={{ marginTop: 10 }}><label>Notes</label>{inv.notes}</div>}
           </div>
           <div>
             <div className="line2"><span>Subtotal</span><span className="mono">{money(inv.subtotal, cur)}</span></div>
-            <div className="line2"><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>
-            {num(inv.discount) > 0 && <div className="line2"><span>Discount</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
+            {num(inv.tax_total) > 0 && <div className="line2"><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>}
+            {num(inv.discount) > 0 && <div className="line2"><span>{discountLabel(inv)}</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
             <div className="line2 grand"><span>Total</span><span className="mono">{money(inv.total, cur)}</span></div>
           </div>
         </div>
@@ -156,10 +223,12 @@ function Classic({ business: b, invoice: inv, cur }) {
 
 /* ------------------------------ Receipt ------------------------------ */
 function Receipt({ business: b, invoice: inv, cur }) {
+  const saved = mrpSavings(inv.items)
   return (
     <div className="paper paper-receipt t-receipt">
       <div className="x-center">
         <div className="x-biz">{b.name}</div>
+        {b.slogan && <div className="x-slogan">{b.slogan}</div>}
         {bizLines(b).map((l) => <div key={l}>{l}</div>)}
       </div>
       <div className="x-dash" />
@@ -168,19 +237,29 @@ function Receipt({ business: b, invoice: inv, cur }) {
       <div className="x-row"><span>Customer</span><span>{inv.customer?.name}</span></div>
       <div className="x-row"><span>Phone</span><span>{inv.customer?.phone}</span></div>
       <div className="x-dash" />
-      {inv.items.map((it) => (
-        <div className="x-item" key={it.id}>
-          <div className="n">{it.name}</div>
-          <div className="x-row">
-            <span>{qty(it.quantity)} {it.unit} x {money(it.unit_price, cur)}</span>
-            <span>{money(it.line_subtotal, cur)}</span>
+      {inv.items.map((it) => {
+        const mrp = itemMrp(it)
+        const off = pctOff(mrp, it.unit_price)
+        return (
+          <div className="x-item" key={it.id}>
+            <div className="n">{it.name}</div>
+            {mrp > 0 && (
+              <div style={{ fontSize: 11, color: '#555' }}>
+                MRP: {money(mrp, cur)}{off > 0 ? ` (${off}% off)` : ''}
+              </div>
+            )}
+            <div className="x-row">
+              <span>{qty(it.quantity)} {it.unit} x {money(it.unit_price, cur)}</span>
+              <span>{money(it.line_subtotal, cur)}</span>
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
       <div className="x-dash" />
       <div className="x-row"><span>Subtotal</span><span>{money(inv.subtotal, cur)}</span></div>
-      <div className="x-row"><span>Tax</span><span>{money(inv.tax_total, cur)}</span></div>
-      {num(inv.discount) > 0 && <div className="x-row"><span>Discount</span><span>- {money(inv.discount, cur)}</span></div>}
+      {num(inv.tax_total) > 0 && <div className="x-row"><span>Tax</span><span>{money(inv.tax_total, cur)}</span></div>}
+      {num(inv.discount) > 0 && <div className="x-row"><span>{discountLabel(inv)}</span><span>- {money(inv.discount, cur)}</span></div>}
+      {saved > 0 && <div className="x-row"><span>You saved</span><span>{money(saved, cur)}</span></div>}
       <div className="x-dash" />
       <div className="x-row x-grand"><span>TOTAL</span><span>{money(inv.total, cur)}</span></div>
       <div className="x-row"><span>Paid by</span><span>{inv.payment_method || '—'}</span></div>
