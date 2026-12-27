@@ -436,14 +436,14 @@ function buildWhatsappInvoiceText(b, inv, cur) {
     '*ITEMS*',
   )
 
-  ;(inv.items || []).forEach((it, idx) => {
-    const mrp = num(it.mrp ?? it.cost_price)
-    const price = num(it.unit_price)
-    const q = num(it.quantity)
-    const off = pctOff(mrp, price)
-    const mrpPart = mrp > 0 ? ` - _MRP: ${money(mrp, cur)}${off > 0 ? ` (${off}% off)` : ''}_` : ''
-    lines.push(`${idx + 1}. *${it.name}*${mrpPart} - ${qty(q)} ${it.unit} x ${money(price, cur)} = ${money(it.line_subtotal, cur)}`)
-  })
+    ; (inv.items || []).forEach((it, idx) => {
+      const mrp = num(it.mrp ?? it.cost_price)
+      const price = num(it.unit_price)
+      const q = num(it.quantity)
+      const off = pctOff(mrp, price)
+      const mrpPart = mrp > 0 ? ` - _MRP: ${money(mrp, cur)}${off > 0 ? ` (${off}% off)` : ''}_` : ''
+      lines.push(`${idx + 1}. *${it.name}*${mrpPart} - ${qty(q)} ${it.unit} x ${money(price, cur)} = ${money(it.line_subtotal, cur)}`)
+    })
 
   lines.push(sep)
   lines.push(`Subtotal: ${money(inv.subtotal, cur)}`)
@@ -779,14 +779,13 @@ export default function Invoices() {
     due_total: 0,
   }
 
-  const hasFilters = Boolean(q || status || paymentMethod || dateFrom || dateTo || sort !== 'newest')
+  const hasFilters = Boolean(q || status || paymentMethod || dateFrom || dateTo)
   const clearFilters = () => {
     setQ('')
     setStatus('')
     setPaymentMethod('')
     setDateFrom('')
     setDateTo('')
-    setSort('newest')
   }
 
   return (
@@ -957,7 +956,7 @@ export default function Invoices() {
         </Modal>
       )}
       {modal?.type === 'view' && (
-        <Modal title="Invoice preview" subtitle="Print or download the PDF receipt to share manually." xl onClose={() => setModal(null)}>
+        <Modal title="Invoice preview" subtitle="Print or download the PDF receipt." xl onClose={() => setModal(null)}>
           <Detail id={modal.id} cur={cur} onChanged={reload} onClose={() => setModal(null)} />
         </Modal>
       )}

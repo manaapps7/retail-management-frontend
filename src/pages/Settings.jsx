@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { Avatar, Badge, ErrorNote, Field, Icon, PageHead, useFormValidation, useToast } from '../ui.jsx'
@@ -143,34 +142,36 @@ function SecuritySection() {
           </div>
         </div>
         <div className="card-body">
-          <form className="stack" noValidate style={{ maxWidth: 460 }} onSubmit={submit}>
+          <form className="stack" noValidate onSubmit={submit}>
             <ErrorNote message={error} />
-            <Field label="New password" error={errors.pw} hint="Minimum 8 characters">
-              <input
-                name="pw"
-                type="password"
-                required
-                minLength={8}
-                maxLength={72}
-                autoComplete="new-password"
-                value={pw}
-                onChange={(e) => { setPw(e.target.value); clear('pw') }}
-                placeholder="Enter new password"
-              />
-            </Field>
-            <Field label="Confirm new password" error={errors.confirmPw}>
-              <input
-                name="confirmPw"
-                type="password"
-                required
-                minLength={8}
-                maxLength={72}
-                autoComplete="new-password"
-                value={confirmPw}
-                onChange={(e) => { setConfirmPw(e.target.value); clear('confirmPw') }}
-                placeholder="Re-enter new password"
-              />
-            </Field>
+            <div className="grid2">
+              <Field label="New password" error={errors.pw} hint="Minimum 8 characters">
+                <input
+                  name="pw"
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  autoComplete="new-password"
+                  value={pw}
+                  onChange={(e) => { setPw(e.target.value); clear('pw') }}
+                  placeholder="Enter new password"
+                />
+              </Field>
+              <Field label="Confirm new password" error={errors.confirmPw}>
+                <input
+                  name="confirmPw"
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  autoComplete="new-password"
+                  value={confirmPw}
+                  onChange={(e) => { setConfirmPw(e.target.value); clear('confirmPw') }}
+                  placeholder="Re-enter new password"
+                />
+              </Field>
+            </div>
             <div className="actions" style={{ justifyContent: 'flex-start' }}>
               <button className="btn primary" disabled={busy}>
                 <Icon name="lock" size={15} />
@@ -185,7 +186,7 @@ function SecuritySection() {
 }
 
 function AccountSection() {
-  const { me, logout } = useAuth()
+  const { logout } = useAuth()
   const toast = useToast()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -204,29 +205,6 @@ function AccountSection() {
 
   return (
     <div className="settings-panel">
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <h2>Signed-in account</h2>
-            <p>Manage your active session.</p>
-          </div>
-        </div>
-        <div className="card-body">
-          <div className="row-between">
-            <div className="cell-person">
-              <Avatar name={me.business.name} size={42} />
-              <div className="meta">
-                <b>{me.email}</b>
-                <small>Owner of {me.business.name}</small>
-              </div>
-            </div>
-            <button type="button" className="btn" onClick={logout}>
-              <Icon name="logout" size={15} /> Log out
-            </button>
-          </div>
-        </div>
-      </div>
-
       <div className="card danger-zone">
         <div className="card-head">
           <div>
@@ -235,15 +213,15 @@ function AccountSection() {
           </div>
         </div>
         <div className="card-body">
-          <div className="stack" style={{ maxWidth: 460 }}>
+          <div className="stack">
             <div className="note err" style={{ marginBottom: 0 }}>
               <Icon name="alert" size={16} />
               <span>This action is permanent and cannot be undone.</span>
             </div>
-            <Field label="Type DELETE to confirm">
-              <input value={text} onChange={(e) => setText(e.target.value)} placeholder="DELETE" />
-            </Field>
-            <div>
+            <div className="row" style={{ alignItems: 'flex-end', gap: 12 }}>
+              <Field label="Type DELETE to confirm" className="grow-field">
+                <input value={text} onChange={(e) => setText(e.target.value)} placeholder="DELETE" />
+              </Field>
               <button
                 type="button"
                 className="btn danger-solid"
@@ -261,62 +239,16 @@ function AccountSection() {
   )
 }
 
-const TABS = [
-  { id: 'business', label: 'Business profile', icon: 'business' },
-  { id: 'invoices', label: 'Invoice style', icon: 'palette' },
-  { id: 'security', label: 'Password & security', icon: 'shield' },
-  { id: 'account', label: 'Account', icon: 'user', danger: true },
-]
-
 export default function Settings() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const rawTab = searchParams.get('tab')
-  const validTab = TABS.some((t) => t.id === rawTab) ? rawTab : 'business'
-  const [tab, setTab] = useState(validTab)
-
-  useEffect(() => {
-    if (rawTab && TABS.some((t) => t.id === rawTab)) setTab(rawTab)
-  }, [rawTab])
-
-  const selectTab = (id) => {
-    setTab(id)
-    setSearchParams({ tab: id }, { replace: true })
-  }
-
   return (
     <>
-      <PageHead title="Settings" sub="Manage your business profile, invoice layout, and account security." />
+      <PageHead title="Settings" sub="Manage your business profile, invoice layout, security, and account." />
 
-      <div className="settings-shell">
-        <nav className="settings-nav" aria-label="Settings sections">
-          {TABS.slice(0, 3).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={tab === t.id ? 'on' : ''}
-              onClick={() => selectTab(t.id)}
-            >
-              <Icon name={t.icon} size={17} />
-              <span>{t.label}</span>
-            </button>
-          ))}
-          <div className="sep" />
-          <button
-            type="button"
-            className={'danger' + (tab === 'account' ? ' on' : '')}
-            onClick={() => selectTab('account')}
-          >
-            <Icon name="user" size={17} />
-            <span>Account</span>
-          </button>
-        </nav>
-
-        <div>
-          {tab === 'business' && <BusinessSection />}
-          {tab === 'invoices' && <InvoicePrefsSection />}
-          {tab === 'security' && <SecuritySection />}
-          {tab === 'account' && <AccountSection />}
-        </div>
+      <div className="settings-stack">
+        <BusinessSection />
+        <InvoicePrefsSection />
+        <SecuritySection />
+        <AccountSection />
       </div>
     </>
   )

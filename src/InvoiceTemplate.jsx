@@ -14,7 +14,8 @@ function bizLines(b) {
   return [
     b.address,
     b.owner_name && `Prop: ${b.owner_name}`,
-    [b.phone, b.email].filter(Boolean).join('  ·  '),
+    b.phone && `Phn: ${b.phone}`,
+    b.email && `Email: ${b.email}`,
     b.gstin && `GSTIN: ${b.gstin}`,
   ].filter(Boolean)
 }
@@ -67,7 +68,8 @@ function Modern({ business: b, invoice: inv, cur }) {
         <div>
           <label>Billed to</label>
           <b>{inv.customer?.name}</b>
-          <div>{inv.customer?.phone}</div>
+          {inv.customer?.phone && <div>Phn: {inv.customer.phone}</div>}
+          {inv.customer?.email && <div>Email: {inv.customer.email}</div>}
           {inv.customer?.address && <div style={{ color: '#6b7280' }}>{inv.customer.address}</div>}
         </div>
         <div><label>Payment</label><b>{inv.payment_method || '—'}</b></div>
@@ -155,7 +157,8 @@ function Classic({ business: b, invoice: inv, cur }) {
           <div>
             <label>Bill to</label>
             <b>{inv.customer?.name}</b>
-            <div>{inv.customer?.phone}</div>
+            {inv.customer?.phone && <div>Phn: {inv.customer.phone}</div>}
+            {inv.customer?.email && <div>Email: {inv.customer.email}</div>}
             {inv.customer?.address && <div>{inv.customer.address}</div>}
           </div>
           <div>
@@ -235,7 +238,8 @@ function Receipt({ business: b, invoice: inv, cur }) {
       <div className="x-row"><span>Invoice</span><b>{inv.invoice_number}</b></div>
       <div className="x-row"><span>Date</span><span>{dateTime(inv.created_at)}</span></div>
       <div className="x-row"><span>Customer</span><span>{inv.customer?.name}</span></div>
-      <div className="x-row"><span>Phone</span><span>{inv.customer?.phone}</span></div>
+      {inv.customer?.phone && <div className="x-row"><span>Phn</span><span>{inv.customer.phone}</span></div>}
+      {inv.customer?.email && <div className="x-row"><span>Email</span><span>{inv.customer.email}</span></div>}
       <div className="x-dash" />
       {inv.items.map((it) => {
         const mrp = itemMrp(it)

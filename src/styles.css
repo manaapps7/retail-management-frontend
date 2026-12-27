@@ -711,6 +711,16 @@ tbody tr.click:hover { background: #f0f9ff; }
 .toast.warn .toast-ico { color: #fed7aa; }
 
 /* ---------- Settings Layout ---------- */
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+}
+.grow-field {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
 .settings-shell {
   display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 22px; align-items: start;
 }
@@ -763,6 +773,178 @@ tbody tr.click:hover { background: #f0f9ff; }
 
 .danger-zone { border-color: #fecaca; }
 .section-title { font-family: 'Outfit', sans-serif; font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 14px; }
+
+/* ---------- Full-screen Split Auth Page (Login / Signup / Forgot / Reset) ---------- */
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: #ffffff;
+}
+.auth-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px clamp(24px, 5vw, 56px);
+  background: #ffffff;
+  min-height: 100vh;
+}
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font-family: 'Outfit', sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+.auth-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.auth-brand-text small {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--primary);
+  margin-top: 2px;
+  letter-spacing: 0.01em;
+}
+.auth-brand-logo {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(2, 132, 199, 0.2));
+}
+.auth-box {
+  width: 100%;
+  max-width: 390px;
+  margin: 24px auto;
+}
+.auth-box h1 {
+  font-size: clamp(28px, 3vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  line-height: 1.15;
+}
+.auth-sub {
+  margin: 8px 0 28px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.auth-form input {
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.auth-form input:hover { border-color: var(--primary-border); }
+.auth-form input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--primary-light);
+}
+.auth-row-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: -2px;
+}
+.auth-submit {
+  width: 100%;
+  border-radius: 10px;
+  padding: 13px 20px;
+  font-size: 15px;
+  margin-top: 6px;
+}
+.auth-switch {
+  margin-top: 22px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.auth-switch .link { font-weight: 700; }
+.auth-left-foot {
+  font-size: 12px;
+  color: var(--muted-2);
+  font-weight: 600;
+}
+
+.auth-right {
+  background: linear-gradient(155deg, #0284c7 0%, #0369a1 58%, #075985 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: clamp(28px, 4vw, 48px);
+  position: relative;
+}
+.auth-right::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 85% 12%, rgba(56, 189, 248, 0.28) 0%, transparent 45%),
+              radial-gradient(circle at 12% 88%, rgba(249, 115, 22, 0.22) 0%, transparent 45%);
+  pointer-events: none;
+}
+.auth-right-inner {
+  width: 100%;
+  max-width: 560px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.auth-right-copy h2 {
+  font-size: clamp(28px, 3vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: #ffffff;
+  margin-bottom: 12px;
+}
+.auth-right-copy p {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.88);
+  max-width: 480px;
+}
+.auth-right-copy .auth-aside-badge {
+  color: #ffffff;
+  margin-bottom: 14px;
+}
+.auth-illus {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.auth-float-a {
+  animation: authFloatA 4.2s ease-in-out infinite;
+}
+.auth-float-b {
+  animation: authFloatB 4.8s ease-in-out infinite;
+}
+@keyframes authFloatA {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+@keyframes authFloatB {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(7px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-float-a, .auth-float-b { animation: none; }
+}
+@media (max-width: 900px) {
+  .auth-page { grid-template-columns: 1fr; }
+  .auth-right { display: none; }
+  .auth-left { padding: 24px 20px; }
+}
 
 /* ---------- Auth & Onboarding (ManaApps Hero Style) ---------- */
 .authwrap {

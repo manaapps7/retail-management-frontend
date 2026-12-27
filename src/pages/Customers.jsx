@@ -15,7 +15,6 @@ import {
   Modal,
   PageHead,
   SearchInput,
-  StatCardsSkeleton,
   TableSkeleton,
   useFormValidation,
   useToast,
@@ -92,7 +91,6 @@ export default function Customers() {
   const dq = useDebounced(q)
   const {
     items: rows,
-    summary,
     total,
     hasMore,
     loading,
@@ -106,11 +104,10 @@ export default function Customers() {
     { pageSize: 25 },
   )
 
-  const kpis = summary || { total: 0, repeat: 0, with_email: 0, no_invoices: 0, total_revenue: 0 }
-  const hasFilters = Boolean(q || sort !== 'recent')
+  const hasFilters = Boolean(q)
 
   const openCustomer = (c) => navigate(`/customers/${c.id}`, { state: { customer: c } })
-  const clearFilters = () => { setQ(''); setSort('recent') }
+  const clearFilters = () => setQ('')
   const done = () => { setModal(null); reload() }
 
   return (
@@ -121,53 +118,6 @@ export default function Customers() {
           Add customer
         </button>
       </PageHead>
-
-      {loading && !summary ? (
-        <StatCardsSkeleton count={4} />
-      ) : summary && (
-        <div className="stats">
-          <div className="card stat accent">
-            <div className="stat-top">
-              <span>Total customers</span>
-              <div className="stat-ico"><Icon name="customers" size={17} /></div>
-            </div>
-            <div>
-              <b>{kpis.total}</b>
-              <small>Saved in directory</small>
-            </div>
-          </div>
-          <div className="card stat green">
-            <div className="stat-top">
-              <span>Repeat buyers</span>
-              <div className="stat-ico"><Icon name="trendUp" size={17} /></div>
-            </div>
-            <div>
-              <b>{kpis.repeat}</b>
-              <small>2 or more invoices</small>
-            </div>
-          </div>
-          <div className="card stat blue">
-            <div className="stat-top">
-              <span>Total revenue</span>
-              <div className="stat-ico"><Icon name="wallet" size={17} /></div>
-            </div>
-            <div>
-              <b>{moneyCompact(kpis.total_revenue, cur)}</b>
-              <small>Across customer bills</small>
-            </div>
-          </div>
-          <div className="card stat">
-            <div className="stat-top">
-              <span>With email</span>
-              <div className="stat-ico"><Icon name="mail" size={17} /></div>
-            </div>
-            <div>
-              <b>{kpis.with_email}</b>
-              <small>{kpis.total ? `${Math.round((kpis.with_email / kpis.total) * 100)}% coverage` : '—'}</small>
-            </div>
-          </div>
-        </div>
-      )}
 
       <div className="toolbar" style={{ justifyContent: 'space-between' }}>
         <SearchInput value={q} onChange={setQ} placeholder="Search name, phone or email…" />

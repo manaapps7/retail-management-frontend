@@ -75,14 +75,13 @@ export default function CustomerDetail() {
     { pageSize: 20 },
   )
 
-  const hasFilters = Boolean(invQ || invStatus || invMethod || dateFrom || dateTo || invSort !== 'newest')
+  const hasFilters = Boolean(invQ || invStatus || invMethod || dateFrom || dateTo)
   const clearFilters = () => {
     setInvQ('')
     setInvStatus('')
     setInvMethod('')
     setDateFrom('')
     setDateTo('')
-    setInvSort('newest')
   }
 
   const liveCount = num(customer?.invoice_count)

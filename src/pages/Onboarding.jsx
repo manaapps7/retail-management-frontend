@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { clean } from '../util.js'
-import { ErrorNote, Field, Icon, useFormValidation } from '../ui.jsx'
+import { ErrorNote, Field, Icon, useConfirm, useFormValidation } from '../ui.jsx'
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED']
 
@@ -74,6 +74,19 @@ export function BusinessForm({ initial, submitLabel, onSubmit }) {
 
 export default function Onboarding() {
   const { me, reloadMe, logout } = useAuth()
+  const confirm = useConfirm()
+
+  async function handleLogout() {
+    const ok = await confirm({
+      title: 'Log out of ManaBill?',
+      message: 'You will need to sign in again to continue setting up your business.',
+      confirmText: 'Log out',
+      cancelText: 'Stay signed in',
+      tone: 'warn',
+    })
+    if (ok) logout()
+  }
+
   return (
     <div className="authwrap">
       <div className="card authcard">
@@ -88,7 +101,7 @@ export default function Onboarding() {
           onSubmit={async (b) => { await api.createBusiness(b); await reloadMe() }}
         />
         <p className="muted" style={{ marginTop: 18, textAlign: 'center', fontSize: 13 }}>
-          <button type="button" className="link" onClick={logout}>Log out</button>
+          <button type="button" className="link" onClick={handleLogout}>Log out</button>
         </p>
       </div>
     </div>
