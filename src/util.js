@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export const num = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v))
 
@@ -117,6 +117,88 @@ export function useLoad(fn, deps = []) {
   }, deps)
   useEffect(() => { run() }, [run])
   return { data, loading, error, reload: run }
+}
+
+/**
+ * Scroll-paginated list hook for `{ items, total, limit, offset, has_more, summary? }` APIs.
+ * Resets automatically when deps change and ignores stale in-flight responses.
+ */
+export function useInfiniteList(fetchPage, deps = [], { pageSize = 25 } = {}) {
+  const [items, setItems] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [total, setTotal] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState('')
+  const reqIdRef = useRef(0)
+  const offsetRef = useRef(0)
+  const loadingMoreRef = useRef(false)
+  const hasMoreRef = useRef(false)
+  const fetchRef = useRef(fetchPage)
+  fetchRef.current = fetchPage
+
+  const loadFirst = useCallback(async () => {
+    const id = ++reqIdRef.current
+    offsetRef.current = 0
+    hasMoreRef.current = false
+    loadingMoreRef.current = false
+    setLoading(true)
+    setLoadingMore(false)
+    setError('')
+    try {
+      const res = await fetchRef.current({ limit: pageSize, offset: 0 })
+      if (id !== reqIdRef.current) return
+      const rows = Array.isArray(res) ? res : (res?.items || [])
+      const nextHasMore = Array.isArray(res) ? false : Boolean(res?.has_more)
+      setItems(rows)
+      setTotal(Array.isArray(res) ? rows.length : (res?.total ?? rows.length))
+      setSummary(Array.isArray(res) ? null : (res?.summary ?? null))
+      setHasMore(nextHasMore)
+      hasMoreRef.current = nextHasMore
+      offsetRef.current = rows.length
+    } catch (e) {
+      if (id !== reqIdRef.current) return
+      setError(e.message)
+    } finally {
+      if (id === reqIdRef.current) setLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, pageSize])
+
+  useEffect(() => {
+    loadFirst()
+  }, [loadFirst])
+
+  const loadMore = useCallback(async () => {
+    if (loadingMoreRef.current || !hasMoreRef.current) return
+    const id = reqIdRef.current
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    setError('')
+    try {
+      const res = await fetchRef.current({ limit: pageSize, offset: offsetRef.current })
+      if (id !== reqIdRef.current) return
+      const rows = Array.isArray(res) ? res : (res?.items || [])
+      const nextHasMore = Array.isArray(res) ? false : Boolean(res?.has_more)
+      setItems((prev) => [...prev, ...rows])
+      setTotal(Array.isArray(res) ? rows.length : (res?.total ?? offsetRef.current + rows.length))
+      if (!Array.isArray(res) && res?.summary !== undefined) setSummary(res.summary)
+      setHasMore(nextHasMore)
+      hasMoreRef.current = nextHasMore
+      offsetRef.current += rows.length
+    } catch (e) {
+      if (id !== reqIdRef.current) return
+      setError(e.message)
+    } finally {
+      if (id === reqIdRef.current) {
+        loadingMoreRef.current = false
+        setLoadingMore(false)
+      }
+    }
+  }, [pageSize])
+
+  return { items, summary, total, hasMore, loading, loadingMore, error, loadMore, reload: loadFirst }
 }
 
 export function useDebounced(value, ms = 300) {

@@ -1,15 +1,23 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { money, moneyCompact, num, qty, relativeDate, useLoad } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Icon, Spinner, statusKind } from '../ui.jsx'
+import { Avatar, Badge, DashboardSkeleton, Empty, ErrorNote, Icon, statusKind } from '../ui.jsx'
 
 function greeting() {
   const h = new Date().getHours()
   if (h < 12) return 'Good morning'
   if (h < 17) return 'Good afternoon'
   return 'Good evening'
+}
+
+function getTz() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
+  } catch {
+    return 'Asia/Kolkata'
+  }
 }
 
 function Donut({ segments, size = 128, stroke = 16, centerLabel, centerValue }) {
@@ -52,52 +60,11 @@ function Donut({ segments, size = 128, stroke = 16, centerLabel, centerValue }) 
   )
 }
 
-function RevenueChart({ invoices, cur, range }) {
+function RevenueChart({ buckets, cur, range }) {
   const [hover, setHover] = useState(null)
-
-  const buckets = useMemo(() => {
-    const now = new Date()
-    const out = []
-    if (range === '7d') {
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
-        const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-        out.push({ key, label: d.toLocaleDateString('en-IN', { weekday: 'short' }), title: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }), billed: 0, paid: 0, count: 0 })
-      }
-      const map = Object.fromEntries(out.map((b) => [b.key, b]))
-      for (const inv of invoices) {
-        if (inv.status === 'cancelled') continue
-        const d = new Date(inv.created_at)
-        const b = map[`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`]
-        if (b) {
-          b.billed += num(inv.total)
-          if (inv.status === 'paid') b.paid += num(inv.total)
-          b.count += 1
-        }
-      }
-    } else {
-      for (let i = 5; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-        const key = `${d.getFullYear()}-${d.getMonth()}`
-        out.push({ key, label: d.toLocaleDateString('en-IN', { month: 'short' }), title: d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }), billed: 0, paid: 0, count: 0 })
-      }
-      const map = Object.fromEntries(out.map((b) => [b.key, b]))
-      for (const inv of invoices) {
-        if (inv.status === 'cancelled') continue
-        const d = new Date(inv.created_at)
-        const b = map[`${d.getFullYear()}-${d.getMonth()}`]
-        if (b) {
-          b.billed += num(inv.total)
-          if (inv.status === 'paid') b.paid += num(inv.total)
-          b.count += 1
-        }
-      }
-    }
-    return out
-  }, [invoices, range])
-
-  const max = Math.max(1, ...buckets.map((b) => Math.max(b.billed, b.paid)))
-  const hasAny = buckets.some((b) => b.billed > 0)
+  const list = buckets || []
+  const max = Math.max(1, ...list.map((b) => Math.max(num(b.billed), num(b.paid))))
+  const hasAny = list.some((b) => num(b.billed) > 0)
 
   if (!hasAny) {
     return (
@@ -116,29 +83,33 @@ function RevenueChart({ invoices, cur, range }) {
         <span><i style={{ background: '#0284c7' }} />Collected</span>
       </div>
       <div className="chart-bars">
-        {buckets.map((b, i) => (
-          <div
-            key={b.key}
-            className="chart-col"
-            onMouseEnter={() => setHover(i)}
-            onMouseLeave={() => setHover(null)}
-          >
-            {hover === i && (
-              <div className="chart-tip">
-                <b>{b.title} ({b.count} inv)</b>
-                <span>Billed: {money(b.billed, cur)}</span>
-                <span>Paid: {money(b.paid, cur)}</span>
+        {list.map((b, i) => {
+          const billed = num(b.billed)
+          const paid = num(b.paid)
+          return (
+            <div
+              key={b.key}
+              className="chart-col"
+              onMouseEnter={() => setHover(i)}
+              onMouseLeave={() => setHover(null)}
+            >
+              {hover === i && (
+                <div className="chart-tip">
+                  <b>{b.title} ({b.count} inv)</b>
+                  <span>Billed: {money(billed, cur)}</span>
+                  <span>Paid: {money(paid, cur)}</span>
+                </div>
+              )}
+              <div className="chart-pair">
+                <div className="chart-bar billed" style={{ height: `${billed > 0 ? Math.max(6, (billed / max) * 100) : 0}%` }} />
+                <div className="chart-bar paid" style={{ height: `${paid > 0 ? Math.max(6, (paid / max) * 100) : 0}%` }} />
               </div>
-            )}
-            <div className="chart-pair">
-              <div className="chart-bar billed" style={{ height: `${b.billed > 0 ? Math.max(6, (b.billed / max) * 100) : 0}%` }} />
-              <div className="chart-bar paid" style={{ height: `${b.paid > 0 ? Math.max(6, (b.paid / max) * 100) : 0}%` }} />
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
       <div className="chart-x">
-        {buckets.map((b) => <span key={b.key}>{b.label}</span>)}
+        {list.map((b) => <span key={b.key}>{b.label}</span>)}
       </div>
     </div>
   )
@@ -149,63 +120,22 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const cur = me.business.currency
   const [range, setRange] = useState('7d')
+  const tz = getTz()
 
-  const { data, loading, error, reload } = useLoad(async () => {
-    const [invoices, stock, customers] = await Promise.all([
-      api.invoices({ limit: 200 }),
-      api.stock({ limit: 200 }),
-      api.customers({ limit: 200 }),
-    ])
-    return { invoices: invoices || [], stock: stock || [], customers: customers || [] }
-  }, [])
+  const { data, loading, error, reload } = useLoad(
+    () => api.dashboard({ range, tz }),
+    [range, tz],
+  )
 
-  const stats = useMemo(() => {
-    if (!data) return null
-    const live = data.invoices.filter((i) => i.status !== 'cancelled')
-    const paid = live.filter((i) => i.status === 'paid')
-    const issued = live.filter((i) => i.status === 'issued')
-    const cancelled = data.invoices.filter((i) => i.status === 'cancelled')
-    const sum = (arr) => arr.reduce((t, x) => t + num(x.total), 0)
-
-    const billedTotal = sum(live)
-    const paidTotal = sum(paid)
-    const dueTotal = sum(issued)
-    const collectionRate = billedTotal > 0 ? Math.round((paidTotal / billedTotal) * 100) : 0
-
-    const hasPaymentMethods = live.some((i) => Boolean(i.payment_method && String(i.payment_method).trim()))
-    const methodMap = {}
-    if (hasPaymentMethods) {
-      for (const inv of live) {
-        const m = inv.payment_method ? String(inv.payment_method).trim() : 'Not specified'
-        methodMap[m] = (methodMap[m] || 0) + num(inv.total)
-      }
-    }
-    const methods = Object.entries(methodMap).sort((a, b) => b[1] - a[1]).slice(0, 4)
-
-    const lowStock = data.stock
-      .filter((s) => num(s.quantity) <= 0 || (num(s.low_stock_threshold) > 0 && num(s.quantity) <= num(s.low_stock_threshold)))
-      .sort((a, b) => num(a.quantity) - num(b.quantity))
-
-    const recentInvoices = [...data.invoices]
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      .slice(0, 6)
-
-    const now = new Date()
-    const todayBilled = live
-      .filter((i) => {
-        const d = new Date(i.created_at)
-        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
-      })
-      .reduce((t, x) => t + num(x.total), 0)
-
-    return {
-      billedTotal, paidTotal, dueTotal, collectionRate, todayBilled,
-      liveCount: live.length, paidCount: paid.length, issuedCount: issued.length, cancelledCount: cancelled.length,
-      customerCount: data.customers.length,
-      stockCount: data.stock.length,
-      lowStock, methods, hasPaymentMethods, recentInvoices,
-    }
-  }, [data])
+  const k = data?.kpis
+  const methods = data?.payment_methods || []
+  const recentInvoices = data?.recent_invoices || []
+  const lowStock = data?.low_stock_items || []
+  const billedTotal = num(k?.billed_total)
+  const paidTotal = num(k?.paid_total)
+  const dueTotal = num(k?.due_total)
+  const todayBilled = num(k?.today_billed)
+  const collectionRate = num(k?.collection_rate)
 
   const todayLabel = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const displayName = me.business.owner_name || me.business.name
@@ -231,7 +161,7 @@ export default function Dashboard() {
 
       <ErrorNote message={error} onRetry={reload} />
 
-      {loading && !data ? <Spinner /> : stats && (
+      {loading && !data ? <DashboardSkeleton /> : k && (
         <>
           <div className="stats">
             <div className="card stat accent">
@@ -240,10 +170,10 @@ export default function Dashboard() {
                 <div className="stat-ico"><Icon name="trendUp" size={17} /></div>
               </div>
               <div>
-                <b>{moneyCompact(stats.billedTotal, cur)}</b>
+                <b>{moneyCompact(billedTotal, cur)}</b>
                 <small>
-                  <span className="stat-pill blue">{stats.liveCount} invoices</span>
-                  {stats.todayBilled > 0 ? `${moneyCompact(stats.todayBilled, cur)} today` : 'No sales today'}
+                  <span className="stat-pill blue">{k.live_count} invoices</span>
+                  {todayBilled > 0 ? `${moneyCompact(todayBilled, cur)} today` : 'No sales today'}
                 </small>
               </div>
             </div>
@@ -254,10 +184,10 @@ export default function Dashboard() {
                 <div className="stat-ico"><Icon name="wallet" size={17} /></div>
               </div>
               <div>
-                <b>{moneyCompact(stats.paidTotal, cur)}</b>
+                <b>{moneyCompact(paidTotal, cur)}</b>
                 <small>
-                  <span className="stat-pill green">{stats.collectionRate}% rate</span>
-                  {stats.paidCount} paid
+                  <span className="stat-pill green">{collectionRate}% rate</span>
+                  {k.paid_count} paid
                 </small>
               </div>
             </div>
@@ -268,9 +198,9 @@ export default function Dashboard() {
                 <div className="stat-ico"><Icon name="clock" size={17} /></div>
               </div>
               <div>
-                <b>{moneyCompact(stats.dueTotal, cur)}</b>
+                <b>{moneyCompact(dueTotal, cur)}</b>
                 <small>
-                  <span className={'stat-pill ' + (stats.issuedCount > 0 ? 'amber' : 'gray')}>{stats.issuedCount} pending</span>
+                  <span className={'stat-pill ' + (k.issued_count > 0 ? 'amber' : 'gray')}>{k.issued_count} pending</span>
                   Unpaid issued bills
                 </small>
               </div>
@@ -282,10 +212,10 @@ export default function Dashboard() {
                 <div className="stat-ico"><Icon name="customers" size={17} /></div>
               </div>
               <div>
-                <b>{stats.customerCount}</b>
+                <b>{k.customer_count}</b>
                 <small>
-                  <span className={'stat-pill ' + (stats.lowStock.length > 0 ? 'red' : 'gray')}>
-                    {stats.lowStock.length > 0 ? `${stats.lowStock.length} low stock` : `${stats.stockCount} items`}
+                  <span className={'stat-pill ' + (k.stock_alert_count > 0 ? 'red' : 'gray')}>
+                    {k.stock_alert_count > 0 ? `${k.stock_alert_count} low stock` : `${k.stock_count} items`}
                   </span>
                   Active directory
                 </small>
@@ -306,7 +236,7 @@ export default function Dashboard() {
                 </div>
               </div>
               <div className="card-body">
-                <RevenueChart invoices={data.invoices} cur={cur} range={range} />
+                <RevenueChart buckets={data.chart} cur={cur} range={range} />
               </div>
             </div>
 
@@ -314,46 +244,47 @@ export default function Dashboard() {
               <div className="card-head">
                 <div>
                   <h2>Invoice status</h2>
-                  <p>Breakdown of all {data.invoices.length} invoices</p>
+                  <p>Breakdown of all {k.total_invoices} invoices</p>
                 </div>
               </div>
               <div className="card-body">
                 <div className="donut-wrap">
                   <Donut
-                    centerValue={data.invoices.length}
+                    centerValue={k.total_invoices}
                     centerLabel="total"
                     segments={[
-                      { label: 'Paid', value: stats.paidCount, color: '#10b981' },
-                      { label: 'Issued', value: stats.issuedCount, color: '#0284c7' },
-                      { label: 'Cancelled', value: stats.cancelledCount, color: '#cbd5e1' },
+                      { label: 'Paid', value: k.paid_count, color: '#10b981' },
+                      { label: 'Issued', value: k.issued_count, color: '#0284c7' },
+                      { label: 'Cancelled', value: k.cancelled_count, color: '#cbd5e1' },
                     ]}
                   />
                   <div className="breakdown-list">
                     <div className="breakdown-item">
                       <span className="lbl"><span className="dot" style={{ background: '#10b981' }} />Paid</span>
-                      <span className="val">{stats.paidCount}<span className="sub">{moneyCompact(stats.paidTotal, cur)}</span></span>
+                      <span className="val">{k.paid_count}<span className="sub">{moneyCompact(paidTotal, cur)}</span></span>
                     </div>
                     <div className="breakdown-item">
                       <span className="lbl"><span className="dot" style={{ background: '#0284c7' }} />Issued</span>
-                      <span className="val">{stats.issuedCount}<span className="sub">{moneyCompact(stats.dueTotal, cur)}</span></span>
+                      <span className="val">{k.issued_count}<span className="sub">{moneyCompact(dueTotal, cur)}</span></span>
                     </div>
                     <div className="breakdown-item">
                       <span className="lbl"><span className="dot" style={{ background: '#cbd5e1' }} />Cancelled</span>
-                      <span className="val">{stats.cancelledCount}</span>
+                      <span className="val">{k.cancelled_count}</span>
                     </div>
                   </div>
                 </div>
 
-                {stats.hasPaymentMethods ? (
+                {methods.length > 0 ? (
                   <div className="method-list">
                     <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Payment methods</div>
-                    {stats.methods.map(([method, amount]) => {
-                      const pct = stats.billedTotal > 0 ? Math.round((amount / stats.billedTotal) * 100) : 0
+                    {methods.map((m) => {
+                      const amt = num(m.total)
+                      const pct = billedTotal > 0 ? Math.round((amt / billedTotal) * 100) : 0
                       return (
-                        <div className="method-row" key={method}>
+                        <div className="method-row" key={m.method}>
                           <div className="method-row-top">
-                            <span>{method} ({pct}%)</span>
-                            <b>{moneyCompact(amount, cur)}</b>
+                            <span>{m.method} ({pct}%)</span>
+                            <b>{moneyCompact(amt, cur)}</b>
                           </div>
                           <div className="progress-track">
                             <div className="progress-fill" style={{ width: `${Math.max(4, pct)}%` }} />
@@ -362,25 +293,25 @@ export default function Dashboard() {
                       )
                     })}
                   </div>
-                ) : stats.liveCount > 0 && (
+                ) : k.live_count > 0 && (
                   <div className="method-list">
                     <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Collection progress</div>
                     <div className="method-row">
                       <div className="method-row-top">
-                        <span>Collected ({stats.collectionRate}%)</span>
-                        <b>{moneyCompact(stats.paidTotal, cur)}</b>
+                        <span>Collected ({collectionRate}%)</span>
+                        <b>{moneyCompact(paidTotal, cur)}</b>
                       </div>
                       <div className="progress-track">
-                        <div className="progress-fill green" style={{ width: `${Math.max(stats.paidTotal > 0 ? 4 : 0, stats.collectionRate)}%` }} />
+                        <div className="progress-fill green" style={{ width: `${Math.max(paidTotal > 0 ? 4 : 0, collectionRate)}%` }} />
                       </div>
                     </div>
                     <div className="method-row">
                       <div className="method-row-top">
-                        <span>Pending ({100 - stats.collectionRate}%)</span>
-                        <b>{moneyCompact(stats.dueTotal, cur)}</b>
+                        <span>Pending ({100 - collectionRate}%)</span>
+                        <b>{moneyCompact(dueTotal, cur)}</b>
                       </div>
                       <div className="progress-track">
-                        <div className="progress-fill amber" style={{ width: `${Math.max(stats.dueTotal > 0 ? 4 : 0, 100 - stats.collectionRate)}%` }} />
+                        <div className="progress-fill amber" style={{ width: `${Math.max(dueTotal > 0 ? 4 : 0, 100 - collectionRate)}%` }} />
                       </div>
                     </div>
                   </div>
@@ -400,7 +331,7 @@ export default function Dashboard() {
                   View all <Icon name="arrowRight" size={14} />
                 </Link>
               </div>
-              {!stats.recentInvoices.length ? (
+              {!recentInvoices.length ? (
                 <Empty
                   icon="invoices"
                   title="No invoices yet"
@@ -414,7 +345,7 @@ export default function Dashboard() {
                       <tr><th>Invoice</th><th>Customer</th><th>Status</th><th className="r">Total</th></tr>
                     </thead>
                     <tbody>
-                      {stats.recentInvoices.map((inv) => (
+                      {recentInvoices.map((inv) => (
                         <tr key={inv.id} className="click" onClick={() => navigate(`/invoices?view=${inv.id}`)}>
                           <td data-label="Invoice">
                             <div className="strong nowrap">{inv.invoice_number}</div>
@@ -431,6 +362,7 @@ export default function Dashboard() {
                           </td>
                           <td data-label="Status">
                             <Badge kind={statusKind[inv.status]} dot>{inv.status}</Badge>
+                            {inv.payment_method && <div className="pm-pill">{inv.payment_method}</div>}
                           </td>
                           <td data-label="Total" className="r mono strong nowrap">{money(inv.total, cur)}</td>
                         </tr>
@@ -451,15 +383,15 @@ export default function Dashboard() {
                   Manage <Icon name="arrowRight" size={14} />
                 </Link>
               </div>
-              {!stats.lowStock.length ? (
+              {!lowStock.length ? (
                 <Empty
                   icon="checkCircle"
                   title="Inventory looks healthy"
-                  hint={stats.stockCount > 0 ? 'All tracked items are above their alert threshold.' : 'Add products in Stock to monitor levels.'}
+                  hint={k.stock_count > 0 ? 'All tracked items are above their alert threshold.' : 'Add products in Stock to monitor levels.'}
                 />
               ) : (
                 <div className="watch-list">
-                  {stats.lowStock.slice(0, 6).map((item) => {
+                  {lowStock.map((item) => {
                     const out = num(item.quantity) <= 0
                     const threshold = Math.max(1, num(item.low_stock_threshold))
                     const pct = out ? 0 : Math.min(100, Math.round((num(item.quantity) / threshold) * 100))
