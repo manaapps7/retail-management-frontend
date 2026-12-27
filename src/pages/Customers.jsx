@@ -1,9 +1,25 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { clean, money, moneyCompact, normalizePhone, num, relativeDate, useDebounced, useLoad } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, useFormValidation, useToast } from '../ui.jsx'
+import { clean, money, moneyCompact, num, relativeDate, useDebounced, useInfiniteList } from '../util.js'
+import {
+  Avatar,
+  Badge,
+  CardGridSkeleton,
+  Empty,
+  ErrorNote,
+  Field,
+  Icon,
+  InfiniteScrollSentinel,
+  Modal,
+  PageHead,
+  SearchInput,
+  StatCardsSkeleton,
+  TableSkeleton,
+  useFormValidation,
+  useToast,
+} from '../ui.jsx'
 
 export function CustomerForm({ customer, onDone, onClose }) {
   const toast = useToast()
@@ -66,161 +82,95 @@ export function CustomerForm({ customer, onDone, onClose }) {
 export default function Customers() {
   const { me } = useAuth()
   const navigate = useNavigate()
-  const toast = useToast()
   const cur = me.business.currency
 
   const [q, setQ] = useState('')
-  const [filter, setFilter] = useState('all') // all | repeat | email | no_invoices
   const [sort, setSort] = useState('recent') // recent | name | spent | orders
   const [view, setView] = useState('table') // table | grid
   const [modal, setModal] = useState(null) // {type:'edit', customer?}
 
   const dq = useDebounced(q)
-  const { data: customers, loading, error, reload } = useLoad(() => api.customers({ q: dq, limit: 200 }), [dq])
-  const { data: invoices, reload: reloadInvoices } = useLoad(() => api.invoices({ limit: 200 }), [])
+  const {
+    items: rows,
+    summary,
+    total,
+    hasMore,
+    loading,
+    loadingMore,
+    error,
+    loadMore,
+    reload,
+  } = useInfiniteList(
+    ({ limit, offset }) => api.customers({ q: dq, sort, limit, offset }),
+    [dq, sort],
+    { pageSize: 25 },
+  )
+
+  const kpis = summary || { total: 0, repeat: 0, with_email: 0, no_invoices: 0, total_revenue: 0 }
+  const hasFilters = Boolean(q || sort !== 'recent')
 
   const openCustomer = (c) => navigate(`/customers/${c.id}`, { state: { customer: c } })
-
-  const enriched = useMemo(() => {
-    const byPhone = {}
-    const byId = {}
-    for (const inv of invoices || []) {
-      if (inv.status === 'cancelled') continue
-      const amt = num(inv.total)
-      const ts = inv.created_at ? new Date(inv.created_at).getTime() : 0
-      const add = (map, key) => {
-        if (!key) return
-        if (!map[key]) map[key] = { count: 0, spent: 0, due: 0, lastAt: null, lastTs: 0 }
-        map[key].count += 1
-        map[key].spent += amt
-        if (inv.status === 'issued') map[key].due += amt
-        if (ts > map[key].lastTs) { map[key].lastTs = ts; map[key].lastAt = inv.created_at }
-      }
-      if (inv.customer_id) add(byId, inv.customer_id)
-      const np = normalizePhone(inv.customer_phone)
-      if (np) add(byPhone, np)
-    }
-
-    return (customers || []).map((c) => {
-      const stats = byId[c.id] || byPhone[normalizePhone(c.phone)] || { count: 0, spent: 0, due: 0, lastAt: null, lastTs: 0 }
-      return { ...c, ...stats }
-    })
-  }, [customers, invoices])
-
-  const kpis = useMemo(() => {
-    const total = enriched.length
-    const withEmail = enriched.filter((c) => !!c.email).length
-    const repeat = enriched.filter((c) => c.count >= 2).length
-    const totalSpent = enriched.reduce((t, c) => t + c.spent, 0)
-    const noInvoices = enriched.filter((c) => c.count === 0).length
-    return { total, withEmail, repeat, totalSpent, noInvoices }
-  }, [enriched])
-
-  const rows = useMemo(() => {
-    let list = enriched
-    if (filter === 'repeat') list = list.filter((c) => c.count >= 2)
-    else if (filter === 'email') list = list.filter((c) => !!c.email)
-    else if (filter === 'no_invoices') list = list.filter((c) => c.count === 0)
-
-    const out = [...list]
-    if (sort === 'name') out.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-    else if (sort === 'spent') out.sort((a, b) => b.spent - a.spent)
-    else if (sort === 'orders') out.sort((a, b) => b.count - a.count)
-    else out.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))
-    return out
-  }, [enriched, filter, sort])
-
-  const done = () => {
-    setModal(null)
-    reload()
-    reloadInvoices()
-  }
-
-  async function remove(c) {
-    if (!window.confirm(`Delete "${c.name}"?`)) return
-    try {
-      await api.deleteCustomer(c.id)
-      toast('Customer deleted')
-      setModal(null)
-      reload()
-    } catch (e) {
-      toast(e.message, 'err')
-    }
-  }
+  const clearFilters = () => { setQ(''); setSort('recent') }
+  const done = () => { setModal(null); reload() }
 
   return (
     <>
-      <PageHead title="Customers" sub="View profiles, spending history, and contact details in one place.">
+      <PageHead title="Customers" sub="View profiles, spending history, and contact details. Click any customer to open details.">
         <button className="btn primary" onClick={() => setModal({ type: 'edit' })}>
           <Icon name="plus" size={16} strokeWidth={2.4} />
           Add customer
         </button>
       </PageHead>
 
-      <div className="stats">
-        <div className="card stat accent">
-          <div className="stat-top">
-            <span>Total customers</span>
-            <div className="stat-ico"><Icon name="customers" size={17} /></div>
+      {loading && !summary ? (
+        <StatCardsSkeleton count={4} />
+      ) : summary && (
+        <div className="stats">
+          <div className="card stat accent">
+            <div className="stat-top">
+              <span>Total customers</span>
+              <div className="stat-ico"><Icon name="customers" size={17} /></div>
+            </div>
+            <div>
+              <b>{kpis.total}</b>
+              <small>Saved in directory</small>
+            </div>
           </div>
-          <div>
-            <b>{kpis.total}</b>
-            <small>{dq ? 'Matching search' : 'Saved in directory'}</small>
+          <div className="card stat green">
+            <div className="stat-top">
+              <span>Repeat buyers</span>
+              <div className="stat-ico"><Icon name="trendUp" size={17} /></div>
+            </div>
+            <div>
+              <b>{kpis.repeat}</b>
+              <small>2 or more invoices</small>
+            </div>
+          </div>
+          <div className="card stat blue">
+            <div className="stat-top">
+              <span>Total revenue</span>
+              <div className="stat-ico"><Icon name="wallet" size={17} /></div>
+            </div>
+            <div>
+              <b>{moneyCompact(kpis.total_revenue, cur)}</b>
+              <small>Across customer bills</small>
+            </div>
+          </div>
+          <div className="card stat">
+            <div className="stat-top">
+              <span>With email</span>
+              <div className="stat-ico"><Icon name="mail" size={17} /></div>
+            </div>
+            <div>
+              <b>{kpis.with_email}</b>
+              <small>{kpis.total ? `${Math.round((kpis.with_email / kpis.total) * 100)}% coverage` : '—'}</small>
+            </div>
           </div>
         </div>
-        <div className="card stat green">
-          <div className="stat-top">
-            <span>Repeat buyers</span>
-            <div className="stat-ico"><Icon name="trendUp" size={17} /></div>
-          </div>
-          <div>
-            <b>{kpis.repeat}</b>
-            <small>2 or more invoices</small>
-          </div>
-        </div>
-        <div className="card stat blue">
-          <div className="stat-top">
-            <span>Total revenue</span>
-            <div className="stat-ico"><Icon name="wallet" size={17} /></div>
-          </div>
-          <div>
-            <b>{moneyCompact(kpis.totalSpent, cur)}</b>
-            <small>Across customer bills</small>
-          </div>
-        </div>
-        <div className="card stat">
-          <div className="stat-top">
-            <span>With email</span>
-            <div className="stat-ico"><Icon name="mail" size={17} /></div>
-          </div>
-          <div>
-            <b>{kpis.withEmail}</b>
-            <small>{kpis.total ? `${Math.round((kpis.withEmail / kpis.total) * 100)}% coverage` : '—'}</small>
-          </div>
-        </div>
-      </div>
+      )}
 
       <div className="toolbar" style={{ justifyContent: 'space-between' }}>
-        <div className="row" style={{ flex: '1 1 320px' }}>
-          <SearchInput value={q} onChange={setQ} placeholder="Search name, phone or email…" />
-          <div className="chips" role="tablist" aria-label="Filter customers">
-            {[
-              ['all', 'All', kpis.total],
-              ['repeat', 'Repeat', kpis.repeat],
-              ['email', 'Has email', kpis.withEmail],
-              ['no_invoices', 'No bills', kpis.noInvoices],
-            ].map(([id, label, count]) => (
-              <button
-                key={id}
-                type="button"
-                className={'chip' + (filter === id ? ' on' : '')}
-                onClick={() => setFilter(id)}
-              >
-                {label} <span className="count">{count}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <SearchInput value={q} onChange={setQ} placeholder="Search name, phone or email…" />
 
         <div className="row">
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort customers">
@@ -229,6 +179,11 @@ export default function Customers() {
             <option value="orders">Sort: Most invoices</option>
             <option value="name">Sort: Name (A–Z)</option>
           </select>
+          {hasFilters && (
+            <button type="button" className="btn sm ghost" onClick={clearFilters}>
+              <Icon name="x" size={14} /> Clear
+            </button>
+          )}
           <div className="view-toggle" role="group" aria-label="View layout">
             <button type="button" className={view === 'table' ? 'on' : ''} onClick={() => setView('table')} title="Table view">
               <Icon name="list" size={15} />
@@ -242,19 +197,21 @@ export default function Customers() {
 
       <ErrorNote message={error} onRetry={reload} />
 
-      {loading && !customers ? (
-        <div className="card"><Spinner /></div>
+      {loading && !rows.length ? (
+        view === 'grid' ? <CardGridSkeleton count={6} /> : <div className="card" style={{ overflow: 'hidden' }}><TableSkeleton rows={7} cols={5} withAvatar /></div>
       ) : !rows.length ? (
         <div className="card">
           <Empty
             icon="customers"
-            title={q || filter !== 'all' ? 'No matching customers' : 'No customers yet'}
-            hint={q || filter !== 'all' ? 'Try clearing your search or switching filters.' : 'Customers are saved automatically when you issue an invoice, or add one manually.'}
-            action={!q && filter === 'all' ? (
+            title={q ? 'No matching customers' : 'No customers yet'}
+            hint={q ? 'Try clearing your search.' : 'Customers are saved automatically when you issue an invoice, or add one manually.'}
+            action={!q ? (
               <button className="btn primary" onClick={() => setModal({ type: 'edit' })}>
                 <Icon name="plus" size={16} /> Add customer
               </button>
-            ) : undefined}
+            ) : (
+              <button className="btn soft" onClick={clearFilters}>Clear search</button>
+            )}
           />
         </div>
       ) : view === 'table' ? (
@@ -267,100 +224,101 @@ export default function Customers() {
                 <th className="r">Invoices</th>
                 <th className="r">Total spent</th>
                 <th>Last visit</th>
-                <th />
               </tr>
             </thead>
             <tbody>
-              {rows.map((c) => (
-                <tr key={c.id} className="click" onClick={() => openCustomer(c)}>
-                  <td data-label="Customer">
-                    <div className="cell-person">
-                      <Avatar name={c.name} size={36} />
-                      <div className="meta">
-                        <b>{c.name}</b>
-                        <small>{c.email || c.address || 'No email added'}</small>
+              {rows.map((c) => {
+                const count = num(c.invoice_count)
+                const spent = num(c.total_spent)
+                const due = num(c.pending_due)
+                return (
+                  <tr key={c.id} className="click" onClick={() => openCustomer(c)}>
+                    <td data-label="Customer">
+                      <div className="cell-person">
+                        <Avatar name={c.name} size={36} />
+                        <div className="meta">
+                          <b>{c.name}</b>
+                          <small>{c.email || c.address || 'No email added'}</small>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td data-label="Phone" className="mono nowrap">{c.phone}</td>
-                  <td data-label="Invoices" className="r">
-                    {c.count > 0 ? (
-                      <Badge kind={c.count >= 2 ? 'green' : 'blue'}>{c.count} {c.count === 1 ? 'bill' : 'bills'}</Badge>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                  <td data-label="Total spent" className="r mono strong nowrap">
-                    {c.spent > 0 ? money(c.spent, cur) : <span className="muted">—</span>}
-                    {c.due > 0 && <div style={{ fontSize: 11.5, color: 'var(--amber)', fontWeight: 500 }}>{moneyCompact(c.due, cur)} due</div>}
-                  </td>
-                  <td data-label="Last visit" className="muted nowrap">
-                    {c.lastAt ? relativeDate(c.lastAt) : '—'}
-                  </td>
-                  <td data-label="" className="r nowrap" onClick={(e) => e.stopPropagation()}>
-                    <div className="row-actions">
-                      <button type="button" className="icon-btn sm" title="View profile" onClick={() => openCustomer(c)}>
-                        <Icon name="eye" size={16} />
-                      </button>
-                      <button type="button" className="icon-btn sm" title="Edit customer" onClick={() => setModal({ type: 'edit', customer: c })}>
-                        <Icon name="edit" size={15} />
-                      </button>
-                      <button type="button" className="icon-btn sm danger" title="Delete customer" onClick={() => remove(c)}>
-                        <Icon name="trash" size={15} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td data-label="Phone" className="mono nowrap">{c.phone}</td>
+                    <td data-label="Invoices" className="r">
+                      {count > 0 ? (
+                        <Badge kind={count >= 2 ? 'green' : 'blue'}>{count} {count === 1 ? 'bill' : 'bills'}</Badge>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td data-label="Total spent" className="r mono strong nowrap">
+                      {spent > 0 ? money(spent, cur) : <span className="muted">—</span>}
+                      {due > 0 && <div style={{ fontSize: 11.5, color: 'var(--amber)', fontWeight: 500 }}>{moneyCompact(due, cur)} due</div>}
+                    </td>
+                    <td data-label="Last visit" className="muted nowrap">
+                      {c.last_invoice_at ? relativeDate(c.last_invoice_at) : '—'}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
+          <InfiniteScrollSentinel
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={loadMore}
+            shown={rows.length}
+            total={total}
+            label="customers"
+          />
         </div>
       ) : (
-        <div className="cust-grid">
-          {rows.map((c) => (
-            <div key={c.id} className="card cust-card" onClick={() => openCustomer(c)}>
-              <div className="cust-card-head">
-                <Avatar name={c.name} size={42} />
-                <div className="info">
-                  <b>{c.name}</b>
-                  <small>{c.lastAt ? `Last billed ${relativeDate(c.lastAt)}` : 'No invoices yet'}</small>
-                </div>
-                {c.count >= 2 && <Badge kind="green">Repeat</Badge>}
-              </div>
+        <>
+          <div className="cust-grid">
+            {rows.map((c) => {
+              const count = num(c.invoice_count)
+              const spent = num(c.total_spent)
+              return (
+                <div key={c.id} className="card cust-card" onClick={() => openCustomer(c)}>
+                  <div className="cust-card-head">
+                    <Avatar name={c.name} size={42} />
+                    <div className="info">
+                      <b>{c.name}</b>
+                      <small>{c.last_invoice_at ? `Last billed ${relativeDate(c.last_invoice_at)}` : 'No invoices yet'}</small>
+                    </div>
+                    {count >= 2 && <Badge kind="green">Repeat</Badge>}
+                  </div>
 
-              <div className="cust-card-meta">
-                <div><Icon name="phone" size={14} className="muted" /><span className="mono">{c.phone}</span></div>
-                {c.email && <div><Icon name="mail" size={14} className="muted" /><span>{c.email}</span></div>}
-                {c.address && <div><Icon name="mapPin" size={14} className="muted" /><span>{c.address}</span></div>}
-              </div>
+                  <div className="cust-card-meta">
+                    <div><Icon name="phone" size={14} className="muted" /><span className="mono">{c.phone}</span></div>
+                    {c.email && <div><Icon name="mail" size={14} className="muted" /><span>{c.email}</span></div>}
+                    {c.address && <div><Icon name="mapPin" size={14} className="muted" /><span>{c.address}</span></div>}
+                  </div>
 
-              <div className="cust-card-stats">
-                <div>
-                  <span>Total spent</span>
-                  <b>{moneyCompact(c.spent, cur)}</b>
+                  <div className="cust-card-stats">
+                    <div>
+                      <span>Total spent</span>
+                      <b>{moneyCompact(spent, cur)}</b>
+                    </div>
+                    <div>
+                      <span>Invoices</span>
+                      <b>{count}</b>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <span>Invoices</span>
-                  <b>{c.count}</b>
-                </div>
-              </div>
-
-              <div className="cust-card-foot" onClick={(e) => e.stopPropagation()}>
-                <button type="button" className="btn sm soft" onClick={() => openCustomer(c)}>
-                  View profile
-                </button>
-                <div className="row-actions">
-                  <button type="button" className="icon-btn sm" title="Edit" onClick={() => setModal({ type: 'edit', customer: c })}>
-                    <Icon name="edit" size={15} />
-                  </button>
-                  <button type="button" className="icon-btn sm danger" title="Delete" onClick={() => remove(c)}>
-                    <Icon name="trash" size={15} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              )
+            })}
+          </div>
+          <div className="card" style={{ marginTop: 16, overflow: 'hidden' }}>
+            <InfiniteScrollSentinel
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadMore}
+              shown={rows.length}
+              total={total}
+              label="customers"
+            />
+          </div>
+        </>
       )}
 
       {modal?.type === 'edit' && (

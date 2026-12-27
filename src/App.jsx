@@ -7,6 +7,7 @@ import Onboarding from './pages/Onboarding.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Invoices from './pages/Invoices.jsx'
 import Stock from './pages/Stock.jsx'
+import StockDetail from './pages/StockDetail.jsx'
 import Customers from './pages/Customers.jsx'
 import CustomerDetail from './pages/CustomerDetail.jsx'
 import Settings from './pages/Settings.jsx'
@@ -88,6 +89,7 @@ function Layout() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/stock" element={<Stock />} />
+          <Route path="/stock/:id" element={<StockDetail />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/customers/:id" element={<CustomerDetail />} />
           <Route path="/settings" element={<Settings />} />

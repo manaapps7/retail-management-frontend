@@ -1,10 +1,27 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { dateTime, money, moneyCompact, num, relativeDate, useLoad, whatsappHref } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Icon, Modal, Spinner, statusKind, useToast } from '../ui.jsx'
+import { dateTime, money, moneyCompact, num, relativeDate, useDebounced, useInfiniteList, useLoad, whatsappHref } from '../util.js'
+import {
+  Avatar,
+  Badge,
+  DetailHeroSkeleton,
+  Empty,
+  ErrorNote,
+  Icon,
+  InfiniteScrollSentinel,
+  Modal,
+  SearchInput,
+  StatCardsSkeleton,
+  statusKind,
+  TableSkeleton,
+  useConfirm,
+  useToast,
+} from '../ui.jsx'
 import { CustomerForm } from './Customers.jsx'
+
+const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Other']
 
 export default function CustomerDetail() {
   const { id } = useParams()
@@ -12,46 +29,67 @@ export default function CustomerDetail() {
   const location = useLocation()
   const { me } = useAuth()
   const toast = useToast()
+  const confirm = useConfirm()
   const cur = me.business.currency
 
   const [editing, setEditing] = useState(false)
+  const [invQ, setInvQ] = useState('')
+  const [invStatus, setInvStatus] = useState('')
+  const [invMethod, setInvMethod] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [invSort, setInvSort] = useState('newest')
+  const dInvQ = useDebounced(invQ)
+
   const seeded = location.state?.customer && String(location.state.customer.id) === String(id)
     ? location.state.customer
     : null
 
-  const { data: list, loading: loadingList, error: listError, reload: reloadCustomer } = useLoad(
-    () => api.customers({ limit: 200 }),
+  const { data: fetchedCustomer, loading: loadingCustomer, error: custError, reload: reloadCustomer } = useLoad(
+    () => api.customer(id),
     [id],
   )
-  const { data: invoices, loading: loadingInv, error: invError, reload: reloadInvoices } = useLoad(
-    () => api.customerInvoices(id),
-    [id],
+  const customer = fetchedCustomer || seeded || null
+
+  const {
+    items: invoices,
+    total: invTotal,
+    hasMore: invHasMore,
+    loading: loadingInv,
+    loadingMore: loadingMoreInv,
+    error: invError,
+    loadMore: loadMoreInv,
+    reload: reloadInvoices,
+  } = useInfiniteList(
+    ({ limit, offset }) => api.customerInvoices(id, {
+      q: dInvQ,
+      status: invStatus,
+      payment_method: invMethod,
+      date_from: dateFrom,
+      date_to: dateTo,
+      sort: invSort,
+      limit,
+      offset,
+    }),
+    [id, dInvQ, invStatus, invMethod, dateFrom, dateTo, invSort],
+    { pageSize: 20 },
   )
 
-  const customer = useMemo(() => {
-    const found = (list || []).find((c) => String(c.id) === String(id))
-    return found || seeded || null
-  }, [list, id, seeded])
+  const hasFilters = Boolean(invQ || invStatus || invMethod || dateFrom || dateTo || invSort !== 'newest')
+  const clearFilters = () => {
+    setInvQ('')
+    setInvStatus('')
+    setInvMethod('')
+    setDateFrom('')
+    setDateTo('')
+    setInvSort('newest')
+  }
 
-  const summary = useMemo(() => {
-    const all = invoices || []
-    const live = all.filter((i) => i.status !== 'cancelled')
-    const paid = live.filter((i) => i.status === 'paid')
-    const issued = live.filter((i) => i.status === 'issued')
-    const spent = live.reduce((t, i) => t + num(i.total), 0)
-    const due = issued.reduce((t, i) => t + num(i.total), 0)
-    const last = [...all].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0] || null
-    return {
-      totalCount: all.length,
-      count: live.length,
-      paidCount: paid.length,
-      dueCount: issued.length,
-      spent,
-      due,
-      avg: live.length ? spent / live.length : 0,
-      lastAt: last?.created_at || null,
-    }
-  }, [invoices])
+  const liveCount = num(customer?.invoice_count)
+  const totalSpent = num(customer?.total_spent)
+  const pendingDue = num(customer?.pending_due)
+  const avgBill = liveCount > 0 ? totalSpent / liveCount : 0
+  const lastAt = customer?.last_invoice_at || null
 
   const copyPhone = async () => {
     if (!customer?.phone) return
@@ -65,7 +103,15 @@ export default function CustomerDetail() {
 
   async function remove() {
     if (!customer) return
-    if (!window.confirm(`Delete "${customer.name}"?`)) return
+    const ok = await confirm({
+      title: `Delete "${customer.name}"?`,
+      message: 'This customer will be removed from your directory.',
+      detail: 'Customers with existing invoices cannot be deleted.',
+      confirmText: 'Yes, delete',
+      cancelText: 'Keep customer',
+      tone: 'danger',
+    })
+    if (!ok) return
     try {
       await api.deleteCustomer(customer.id)
       toast('Customer deleted')
@@ -75,25 +121,29 @@ export default function CustomerDetail() {
     }
   }
 
-  if (loadingList && !customer) {
+  if (loadingCustomer && !customer) {
     return (
       <>
         <Link to="/customers" className="back-link">
           <Icon name="arrowLeft" size={16} /> Back to Customers
         </Link>
-        <div className="card"><Spinner /></div>
+        <DetailHeroSkeleton />
+        <StatCardsSkeleton count={4} />
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <TableSkeleton rows={5} cols={4} />
+        </div>
       </>
     )
   }
 
-  if (!customer && !loadingList) {
+  if (!customer && !loadingCustomer) {
     return (
       <>
         <Link to="/customers" className="back-link">
           <Icon name="arrowLeft" size={16} /> Back to Customers
         </Link>
         <div className="card">
-          <ErrorNote message={listError} onRetry={reloadCustomer} />
+          <ErrorNote message={custError} onRetry={reloadCustomer} />
           <Empty
             icon="customers"
             title="Customer not found"
@@ -119,11 +169,11 @@ export default function CustomerDetail() {
           <div className="cust-hero-info">
             <div className="row" style={{ gap: 10 }}>
               <h1>{customer.name}</h1>
-              {summary.count >= 2 && <Badge kind="green" dot>Repeat buyer</Badge>}
+              {liveCount >= 2 && <Badge kind="green" dot>Repeat buyer</Badge>}
             </div>
             <p>
               <span className="mono">{customer.phone}</span>
-              {summary.lastAt && <> · Last billed {relativeDate(summary.lastAt)}</>}
+              {lastAt && <> · Last billed {relativeDate(lastAt)}</>}
             </p>
           </div>
         </div>
@@ -163,8 +213,8 @@ export default function CustomerDetail() {
             <div className="stat-ico"><Icon name="wallet" size={17} /></div>
           </div>
           <div>
-            <b>{moneyCompact(summary.spent, cur)}</b>
-            <small>{summary.paidCount} paid bills</small>
+            <b>{moneyCompact(totalSpent, cur)}</b>
+            <small>All live bills</small>
           </div>
         </div>
         <div className="card stat blue">
@@ -173,8 +223,8 @@ export default function CustomerDetail() {
             <div className="stat-ico"><Icon name="invoices" size={17} /></div>
           </div>
           <div>
-            <b>{summary.count}</b>
-            <small>{summary.totalCount - summary.count > 0 ? `${summary.totalCount - summary.count} cancelled` : 'Active bills'}</small>
+            <b>{liveCount}</b>
+            <small>Active bills</small>
           </div>
         </div>
         <div className="card stat amber">
@@ -183,8 +233,8 @@ export default function CustomerDetail() {
             <div className="stat-ico"><Icon name="clock" size={17} /></div>
           </div>
           <div>
-            <b>{moneyCompact(summary.due, cur)}</b>
-            <small>{summary.dueCount} awaiting payment</small>
+            <b>{moneyCompact(pendingDue, cur)}</b>
+            <small>Awaiting payment</small>
           </div>
         </div>
         <div className="card stat green">
@@ -193,7 +243,7 @@ export default function CustomerDetail() {
             <div className="stat-ico"><Icon name="trendUp" size={17} /></div>
           </div>
           <div>
-            <b>{moneyCompact(summary.avg, cur)}</b>
+            <b>{moneyCompact(avgBill, cur)}</b>
             <small>Per live invoice</small>
           </div>
         </div>
@@ -237,11 +287,11 @@ export default function CustomerDetail() {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" style={{ overflow: 'hidden' }}>
           <div className="card-head">
             <div>
               <h2>Invoice history</h2>
-              <p>{summary.totalCount} {summary.totalCount === 1 ? 'invoice' : 'invoices'} for {customer.name}</p>
+              <p>{invTotal} matching {invTotal === 1 ? 'invoice' : 'invoices'} for {customer.name}</p>
             </div>
             <button
               type="button"
@@ -252,16 +302,54 @@ export default function CustomerDetail() {
             </button>
           </div>
 
+          <div style={{ padding: '14px 20px 0' }}>
+            <div className="filter-row" style={{ marginBottom: 12 }}>
+              <SearchInput value={invQ} onChange={setInvQ} placeholder="Search invoice #…" />
+              <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)} aria-label="Filter by status">
+                <option value="">All statuses</option>
+                <option value="issued">Issued</option>
+                <option value="paid">Paid</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+              <select value={invMethod} onChange={(e) => setInvMethod(e.target.value)} aria-label="Filter by payment method">
+                <option value="">All methods</option>
+                {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                <option value="none">Unspecified</option>
+              </select>
+              <div className="date-group">
+                <span>From</span>
+                <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
+              </div>
+              <div className="date-group">
+                <span>To</span>
+                <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
+              </div>
+              <select value={invSort} onChange={(e) => setInvSort(e.target.value)} aria-label="Sort invoices">
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="highest">Highest</option>
+                <option value="lowest">Lowest</option>
+              </select>
+              {hasFilters && (
+                <button type="button" className="btn sm ghost" onClick={clearFilters}>
+                  <Icon name="x" size={14} /> Clear
+                </button>
+              )}
+            </div>
+          </div>
+
           <ErrorNote message={invError} onRetry={reloadInvoices} />
 
-          {loadingInv && !invoices ? (
-            <Spinner />
-          ) : !invoices?.length ? (
+          {loadingInv && !invoices.length ? (
+            <TableSkeleton rows={5} cols={4} />
+          ) : !invoices.length ? (
             <Empty
               icon="invoices"
-              title="No invoices yet"
-              hint="Create an invoice for this customer to see their billing history here."
-              action={
+              title={hasFilters ? 'No matching invoices' : 'No invoices yet'}
+              hint={hasFilters ? 'Try clearing or adjusting your filters.' : 'Create an invoice for this customer to see their billing history here.'}
+              action={hasFilters ? (
+                <button type="button" className="btn soft sm" onClick={clearFilters}>Clear filters</button>
+              ) : (
                 <button
                   type="button"
                   className="btn primary sm"
@@ -269,7 +357,7 @@ export default function CustomerDetail() {
                 >
                   <Icon name="plus" size={15} /> Create invoice
                 </button>
-              }
+              )}
             />
           ) : (
             <div className="tablewrap">
@@ -296,12 +384,21 @@ export default function CustomerDetail() {
                       </td>
                       <td data-label="Status">
                         <Badge kind={statusKind[inv.status]} dot>{inv.status}</Badge>
+                        {inv.payment_method && <div className="pm-pill">{inv.payment_method}</div>}
                       </td>
                       <td data-label="Total" className="r mono strong nowrap">{money(inv.total, cur)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <InfiniteScrollSentinel
+                hasMore={invHasMore}
+                loadingMore={loadingMoreInv}
+                onLoadMore={loadMoreInv}
+                shown={invoices.length}
+                total={invTotal}
+                label="invoices"
+              />
             </div>
           )}
         </div>

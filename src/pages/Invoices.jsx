@@ -4,12 +4,141 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import InvoiceTemplate, { FitPaper, TEMPLATES } from '../InvoiceTemplate.jsx'
 import { useAuth } from '../auth.jsx'
-import { clean, currencySymbol, dateTime, money, moneyCompact, num, pctOff, qty, relativeDate, useLoad, whatsappHref } from '../util.js'
-import { Avatar, Badge, Empty, ErrorNote, Field, Icon, Modal, PageHead, SearchInput, Spinner, statusKind, useFormValidation, useToast } from '../ui.jsx'
+import {
+  clean,
+  currencySymbol,
+  dateTime,
+  money,
+  moneyCompact,
+  num,
+  pctOff,
+  qty,
+  relativeDate,
+  useDebounced,
+  useInfiniteList,
+  useLoad,
+  whatsappHref,
+} from '../util.js'
+import {
+  Avatar,
+  Badge,
+  Empty,
+  ErrorNote,
+  Field,
+  Icon,
+  InfiniteScrollSentinel,
+  Modal,
+  PageHead,
+  SearchInput,
+  Spinner,
+  StatCardsSkeleton,
+  statusKind,
+  TableSkeleton,
+  useConfirm,
+  useFormValidation,
+  useToast,
+} from '../ui.jsx'
 
-const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Other']
+const PAYMENT_METHODS = [
+  { value: 'Cash', icon: 'wallet' },
+  { value: 'UPI', icon: 'smartphone' },
+  { value: 'Card', icon: 'creditCard' },
+  { value: 'Bank transfer', icon: 'bank' },
+  { value: 'Other', icon: 'checkCircle' },
+]
+const PAYMENT_METHOD_NAMES = PAYMENT_METHODS.map((m) => m.value)
+
 let lineKey = 0
 const newLine = () => ({ key: ++lineKey, stock_item_id: '', quantity: '1', unit_price: '' })
+
+/* ------------------------------------------------------------------ */
+/* Mark as Paid modal (payment method required)                        */
+/* ------------------------------------------------------------------ */
+function MarkPaidModal({ invoice, cur, onDone, onClose }) {
+  const toast = useToast()
+  const [method, setMethod] = useState(invoice.payment_method || 'Cash')
+  const [notes, setNotes] = useState(invoice.notes || '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!method) {
+      setError('Please select a payment method.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await api.updateInvoice(invoice.id, {
+        status: 'paid',
+        payment_method: method,
+        notes: notes.trim() || null,
+      })
+      toast(`Marked as paid via ${method}`)
+      onDone()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={submit}>
+      <ErrorNote message={error} />
+
+      <div className="card" style={{ padding: 14, background: 'var(--bg)', boxShadow: 'none' }}>
+        <div className="row-between">
+          <div>
+            <div className="muted" style={{ fontSize: 12 }}>Invoice {invoice.invoice_number}</div>
+            <b style={{ fontSize: 15, color: 'var(--text)' }}>{invoice.customer?.name || invoice.customer_name || 'Customer'}</b>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div className="muted" style={{ fontSize: 12 }}>Amount due</div>
+            <b className="mono" style={{ fontSize: 19, color: 'var(--primary-dark)' }}>{money(invoice.total, cur)}</b>
+          </div>
+        </div>
+      </div>
+
+      <div className="field">
+        <span>Select payment method *</span>
+        <div className="pm-grid" role="radiogroup" aria-label="Payment method">
+          {PAYMENT_METHODS.map((pm) => (
+            <button
+              key={pm.value}
+              type="button"
+              role="radio"
+              aria-checked={method === pm.value}
+              className={'pm-option' + (method === pm.value ? ' on' : '')}
+              onClick={() => { setMethod(pm.value); setError('') }}
+            >
+              <Icon name={pm.icon} size={20} />
+              <span>{pm.value}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Field label="Notes (optional)">
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="UPI ref ID, last 4 digits, or payment note…"
+          style={{ minHeight: 62 }}
+        />
+      </Field>
+
+      <div className="actions">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={busy || !method}>
+          <Icon name="checkCircle" size={16} />
+          {busy ? 'Saving…' : `Mark paid (${method})`}
+        </button>
+      </div>
+    </form>
+  )
+}
 
 /* ------------------------------------------------------------------ */
 /* New invoice                                                         */
@@ -17,20 +146,20 @@ const newLine = () => ({ key: ++lineKey, stock_item_id: '', quantity: '1', unit_
 function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClose }) {
   const toast = useToast()
   const { errors, validate, clear } = useFormValidation()
-  const { data: stock, loading, error: stockError } = useLoad(() => api.stock({ limit: 200 }), [])
+  const { data: stockRes, loading, error: stockError } = useLoad(() => api.stock({ limit: 200 }), [])
+  const stock = useMemo(() => (Array.isArray(stockRes) ? stockRes : (stockRes?.items || [])), [stockRes])
   const [phone, setPhone] = useState(initialPhone)
   const [name, setName] = useState(initialName)
   const [returning, setReturning] = useState(Boolean(initialPhone && initialName))
   const [lines, setLines] = useState([newLine()])
   const [discountMode, setDiscountMode] = useState('percent') // 'percent' | 'amount'
   const [discountInput, setDiscountInput] = useState('')
-  const [method, setMethod] = useState('Cash')
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   const sym = currencySymbol(cur).trim()
-  const byId = useMemo(() => Object.fromEntries((stock || []).map((s) => [s.id, s])), [stock])
+  const byId = useMemo(() => Object.fromEntries(stock.map((s) => [s.id, s])), [stock])
 
   async function lookupPhone() {
     if (phone.trim().length < 6) return
@@ -102,7 +231,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
           ...(l.unit_price !== '' && num(l.unit_price) !== num(byId[l.stock_item_id].price) ? { unit_price: num(l.unit_price) } : {}),
         })),
         discount: discountAmount,
-        ...clean({ payment_method: method, notes }),
+        ...clean({ notes }),
       })
       toast(`Invoice ${inv.invoice_number} created`)
       onCreated(inv)
@@ -118,7 +247,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
   return (
     <form className="stack" noValidate onSubmit={submit}>
       <ErrorNote message={stockError || error} />
-      {!stock?.length && !stockError && (
+      {!stock.length && !stockError && (
         <div className="note info">
           <Icon name="stock" size={16} />
           <span>You have no stock items yet. Add some on the Stock page first.</span>
@@ -148,7 +277,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
                 aria-label="Item"
               >
                 <option value="">Select item…</option>
-                {(stock || []).map((s) => (
+                {stock.map((s) => (
                   <option key={s.id} value={s.id} disabled={num(s.quantity) <= 0}>
                     {s.name} ({num(s.quantity) <= 0 ? 'out of stock' : `${qty(s.quantity)} ${s.unit} left`})
                   </option>
@@ -205,12 +334,6 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
 
       <div className="grid2" style={{ alignItems: 'start' }}>
         <div className="stack">
-          <Field label="Payment method">
-            <select value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="">Not specified</option>
-              {PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}
-            </select>
-          </Field>
           <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note shown on invoice…" /></Field>
         </div>
         <div className="stack">
@@ -280,7 +403,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
 
       <div className="actions" style={{ paddingTop: 4 }}>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={busy || !stock?.length}>
+        <button className="btn primary" disabled={busy || !stock.length}>
           <Icon name="check" size={15} />
           {busy ? 'Creating…' : 'Generate invoice'}
         </button>
@@ -344,10 +467,13 @@ const loadTemplate = () => { try { return localStorage.getItem('rms_template') |
 
 function Detail({ id, cur, onChanged, onClose }) {
   const toast = useToast()
+  const confirm = useConfirm()
   const { me } = useAuth()
   const { data: inv, loading, error, reload } = useLoad(() => api.invoice(id), [id])
-  const { data: stock } = useLoad(() => api.stock({ limit: 200 }), [])
+  const { data: stockRes } = useLoad(() => api.stock({ limit: 200 }), [])
+  const stock = useMemo(() => (Array.isArray(stockRes) ? stockRes : (stockRes?.items || [])), [stockRes])
   const [busy, setBusy] = useState('')
+  const [markPaidOpen, setMarkPaidOpen] = useState(false)
   const [tpl, setTpl] = useState(loadTemplate)
   const [receiptH, setReceiptH] = useState(200)
   const pdfRef = useRef(null)
@@ -357,7 +483,7 @@ function Detail({ id, cur, onChanged, onClose }) {
     if (!inv) return null
     const byId = {}
     const byName = {}
-    for (const s of stock || []) {
+    for (const s of stock) {
       byId[s.id] = s
       if (s.name) byName[s.name.trim().toLowerCase()] = s
     }
@@ -385,6 +511,41 @@ function Detail({ id, cur, onChanged, onClose }) {
     } catch (e) {
       toast(e.message, 'err')
     } finally {
+      setBusy('')
+    }
+  }
+
+  async function handleCancel() {
+    const ok = await confirm({
+      title: `Cancel invoice ${inv.invoice_number}?`,
+      message: 'This will mark the invoice as cancelled and stop it from counting toward revenue.',
+      detail: 'All deducted item quantities will be automatically restored back to your stock and logged in Stock History.',
+      confirmText: 'Yes, cancel invoice',
+      cancelText: 'Keep invoice',
+      tone: 'warn',
+    })
+    if (!ok) return
+    await act('cancel', () => api.cancelInvoice(id), 'Invoice cancelled, stock restored')
+  }
+
+  async function handleDelete() {
+    const ok = await confirm({
+      title: `Delete ${inv.invoice_number}?`,
+      message: 'This cancelled invoice will be permanently deleted.',
+      detail: 'This action cannot be undone. Stock history will still keep the invoice reference number.',
+      confirmText: 'Delete permanently',
+      cancelText: 'Keep invoice',
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy('del')
+    try {
+      await api.deleteInvoice(id)
+      toast('Invoice deleted')
+      onChanged()
+      onClose()
+    } catch (e) {
+      toast(e.message, 'err')
       setBusy('')
     }
   }
@@ -457,6 +618,7 @@ function Detail({ id, cur, onChanged, onClose }) {
       <div className="pv-top">
         <div className="row">
           <Badge kind={statusKind[inv.status]} dot>{inv.status}</Badge>
+          {inv.payment_method && <Badge kind="gray">{inv.payment_method}</Badge>}
         </div>
         <div className="seg" role="tablist" aria-label="Invoice template">
           {TEMPLATES.map((t) => (
@@ -485,23 +647,19 @@ function Detail({ id, cur, onChanged, onClose }) {
             </a>
           )}
           {inv.status === 'issued' && (
-            <button className="btn sm" disabled={!!busy} onClick={() => act('paid', () => api.updateInvoice(id, { status: 'paid' }), 'Marked as paid')}>
+            <button className="btn sm" disabled={!!busy} onClick={() => setMarkPaidOpen(true)}>
               <Icon name="checkCircle" size={15} /> Mark paid
             </button>
           )}
         </div>
         <div className="row">
           {!cancelled && (
-            <button className="btn sm danger" disabled={!!busy} onClick={() => window.confirm('Cancel this invoice? Stock will be restored.') && act('cancel', () => api.cancelInvoice(id), 'Invoice cancelled, stock restored')}>
+            <button className="btn sm danger" disabled={!!busy} onClick={handleCancel}>
               Cancel invoice
             </button>
           )}
           {cancelled && (
-            <button className="btn sm danger" disabled={!!busy} onClick={async () => {
-              if (!window.confirm('Permanently delete this invoice?')) return
-              setBusy('del')
-              try { await api.deleteInvoice(id); toast('Invoice deleted'); onChanged(); onClose() } catch (e) { toast(e.message, 'err'); setBusy('') }
-            }}>
+            <button className="btn sm danger" disabled={!!busy} onClick={handleDelete}>
               <Icon name="trash" size={14} /> Delete
             </button>
           )}
@@ -513,6 +671,25 @@ function Detail({ id, cur, onChanged, onClose }) {
           <InvoiceTemplate template={tpl} {...props} />
         </FitPaper>
       </div>
+
+      {markPaidOpen && (
+        <Modal
+          title="Mark invoice as paid"
+          subtitle="Select how the customer paid for this bill."
+          onClose={() => setMarkPaidOpen(false)}
+        >
+          <MarkPaidModal
+            invoice={fullInv}
+            cur={cur}
+            onClose={() => setMarkPaidOpen(false)}
+            onDone={async () => {
+              setMarkPaidOpen(false)
+              await reload()
+              onChanged()
+            }}
+          />
+        </Modal>
+      )}
 
       {createPortal(
         <div className="print-root">
@@ -542,10 +719,42 @@ export default function Invoices() {
   const { me } = useAuth()
   const cur = me.business.currency
   const [searchParams, setSearchParams] = useSearchParams()
+
   const [status, setStatus] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [sort, setSort] = useState('newest')
   const [q, setQ] = useState('')
-  const { data, loading, error, reload } = useLoad(() => api.invoices({ limit: 200 }), [])
+  const dq = useDebounced(q)
+
+  const {
+    items: rows,
+    summary,
+    total,
+    hasMore,
+    loading,
+    loadingMore,
+    error,
+    loadMore,
+    reload,
+  } = useInfiniteList(
+    ({ limit, offset }) => api.invoices({
+      q: dq,
+      status,
+      payment_method: paymentMethod,
+      date_from: dateFrom,
+      date_to: dateTo,
+      sort,
+      limit,
+      offset,
+    }),
+    [dq, status, paymentMethod, dateFrom, dateTo, sort],
+    { pageSize: 25 },
+  )
+
   const [modal, setModal] = useState(null) // {type:'new', phone?, name?} | {type:'view', id}
+  const [markPaidInv, setMarkPaidInv] = useState(null)
 
   useEffect(() => {
     const isNew = searchParams.get('new')
@@ -559,29 +768,26 @@ export default function Invoices() {
     }
   }, [searchParams, setSearchParams])
 
-  const stats = useMemo(() => {
-    const all = data || []
-    const live = all.filter((i) => i.status !== 'cancelled')
-    const paidList = live.filter((i) => i.status === 'paid')
-    const dueList = live.filter((i) => i.status === 'issued')
-    const sum = (a) => a.reduce((t, i) => t + num(i.total), 0)
-    return {
-      total: all.length,
-      billed: sum(live),
-      paid: sum(paidList),
-      due: sum(dueList),
-      count: live.length,
-      paidCount: paidList.length,
-      dueCount: dueList.length,
-      cancelledCount: all.length - live.length,
-    }
-  }, [data])
+  const stats = summary || {
+    total_count: 0,
+    live_count: 0,
+    paid_count: 0,
+    issued_count: 0,
+    cancelled_count: 0,
+    billed_total: 0,
+    paid_total: 0,
+    due_total: 0,
+  }
 
-  const rows = useMemo(() => {
-    const n = q.trim().toLowerCase()
-    return (data || []).filter((i) => (!status || i.status === status) &&
-      (!n || i.invoice_number.toLowerCase().includes(n) || (i.customer_name || '').toLowerCase().includes(n) || (i.customer_phone || '').includes(n)))
-  }, [data, status, q])
+  const hasFilters = Boolean(q || status || paymentMethod || dateFrom || dateTo || sort !== 'newest')
+  const clearFilters = () => {
+    setQ('')
+    setStatus('')
+    setPaymentMethod('')
+    setDateFrom('')
+    setDateTo('')
+    setSort('newest')
+  }
 
   return (
     <>
@@ -592,35 +798,36 @@ export default function Invoices() {
         </button>
       </PageHead>
 
-      {data && (
+      {loading && !summary ? (
+        <StatCardsSkeleton count={4} />
+      ) : summary && (
         <div className="stats">
           <div className="card stat accent">
             <div className="stat-top"><span>Total billed</span><div className="stat-ico"><Icon name="invoices" size={17} /></div></div>
-            <div><b>{moneyCompact(stats.billed, cur)}</b><small>{stats.count} live invoices</small></div>
+            <div><b>{moneyCompact(stats.billed_total, cur)}</b><small>{stats.live_count} live invoices</small></div>
           </div>
           <div className="card stat green">
             <div className="stat-top"><span>Paid</span><div className="stat-ico"><Icon name="checkCircle" size={17} /></div></div>
-            <div><b>{moneyCompact(stats.paid, cur)}</b><small>{stats.paidCount} settled</small></div>
+            <div><b>{moneyCompact(stats.paid_total, cur)}</b><small>{stats.paid_count} settled</small></div>
           </div>
           <div className="card stat amber">
             <div className="stat-top"><span>Awaiting payment</span><div className="stat-ico"><Icon name="clock" size={17} /></div></div>
-            <div><b>{moneyCompact(stats.due, cur)}</b><small>{stats.dueCount} issued</small></div>
+            <div><b>{moneyCompact(stats.due_total, cur)}</b><small>{stats.issued_count} issued</small></div>
           </div>
           <div className="card stat">
             <div className="stat-top"><span>Cancelled</span><div className="stat-ico"><Icon name="x" size={17} /></div></div>
-            <div><b>{stats.cancelledCount}</b><small>Stock auto-restored</small></div>
+            <div><b>{stats.cancelled_count}</b><small>Stock auto-restored</small></div>
           </div>
         </div>
       )}
 
-      <div className="toolbar" style={{ justifyContent: 'space-between' }}>
-        <SearchInput value={q} onChange={setQ} placeholder="Search invoice #, customer or phone…" />
+      <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
         <div className="chips" role="tablist" aria-label="Filter by status">
           {[
-            ['', 'All', stats.total],
-            ['issued', 'Issued', stats.dueCount],
-            ['paid', 'Paid', stats.paidCount],
-            ['cancelled', 'Cancelled', stats.cancelledCount],
+            ['', 'All', stats.total_count],
+            ['issued', 'Issued', stats.issued_count],
+            ['paid', 'Paid', stats.paid_count],
+            ['cancelled', 'Cancelled', stats.cancelled_count],
           ].map(([id, label, count]) => (
             <button key={id || 'all'} type="button" className={'chip' + (status === id ? ' on' : '')} onClick={() => setStatus(id)}>
               {label} <span className="count">{count}</span>
@@ -629,12 +836,45 @@ export default function Invoices() {
         </div>
       </div>
 
+      <div className="filter-row">
+        <SearchInput value={q} onChange={setQ} placeholder="Search invoice #, customer or phone…" />
+        <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} aria-label="Filter by payment method">
+          <option value="">All payment methods</option>
+          {PAYMENT_METHOD_NAMES.map((m) => <option key={m} value={m}>{m}</option>)}
+          <option value="none">Unspecified</option>
+        </select>
+        <div className="date-group">
+          <span>From</span>
+          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
+        </div>
+        <div className="date-group">
+          <span>To</span>
+          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
+        </div>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort invoices">
+          <option value="newest">Sort: Newest</option>
+          <option value="oldest">Sort: Oldest</option>
+          <option value="highest">Sort: Highest amount</option>
+          <option value="lowest">Sort: Lowest amount</option>
+        </select>
+        {hasFilters && (
+          <button type="button" className="btn sm ghost" onClick={clearFilters}>
+            <Icon name="x" size={14} /> Clear
+          </button>
+        )}
+      </div>
+
       <ErrorNote message={error} onRetry={reload} />
 
       <div className="card tablewrap">
-        {loading && !data ? <Spinner /> : !rows.length ? (
-          data?.length ? (
-            <Empty icon="search" title="No matching invoices" hint="Try a different search query or status filter." />
+        {loading && !rows.length ? <TableSkeleton rows={7} cols={6} withAvatar /> : !rows.length ? (
+          hasFilters ? (
+            <Empty
+              icon="search"
+              title="No matching invoices"
+              hint="Try a different search query or adjust your filters."
+              action={<button type="button" className="btn soft" onClick={clearFilters}>Clear filters</button>}
+            />
           ) : (
             <Empty
               icon="invoices"
@@ -644,39 +884,64 @@ export default function Invoices() {
             />
           )
         ) : (
-          <table className="rtable">
-            <thead>
-              <tr>
-                <th>Invoice</th>
-                <th>Customer</th>
-                <th>Date</th>
-                <th>Status</th>
-                <th className="r">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((i) => (
-                <tr key={i.id} className="click" onClick={() => setModal({ type: 'view', id: i.id })}>
-                  <td data-label="Invoice" className="strong nowrap">{i.invoice_number}</td>
-                  <td data-label="Customer">
-                    <div className="cell-person">
-                      <Avatar name={i.customer_name} size={32} />
-                      <div className="meta">
-                        <b>{i.customer_name}</b>
-                        <small className="mono">{i.customer_phone}</small>
-                      </div>
-                    </div>
-                  </td>
-                  <td data-label="Date" className="muted nowrap">
-                    <div>{relativeDate(i.created_at)}</div>
-                    <div style={{ fontSize: 11.5 }}>{dateTime(i.created_at)}</div>
-                  </td>
-                  <td data-label="Status"><Badge kind={statusKind[i.status]} dot>{i.status}</Badge></td>
-                  <td data-label="Total" className="r mono strong nowrap">{money(i.total, cur)}</td>
+          <>
+            <table className="rtable">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Customer</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th className="r">Total</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((i) => (
+                  <tr key={i.id} className="click" onClick={() => setModal({ type: 'view', id: i.id })}>
+                    <td data-label="Invoice" className="strong nowrap">{i.invoice_number}</td>
+                    <td data-label="Customer">
+                      <div className="cell-person">
+                        <Avatar name={i.customer_name} size={32} />
+                        <div className="meta">
+                          <b>{i.customer_name}</b>
+                          <small className="mono">{i.customer_phone}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="Date" className="muted nowrap">
+                      <div>{relativeDate(i.created_at)}</div>
+                      <div style={{ fontSize: 11.5 }}>{dateTime(i.created_at)}</div>
+                    </td>
+                    <td data-label="Status">
+                      <Badge kind={statusKind[i.status]} dot>{i.status}</Badge>
+                      {i.payment_method && <div className="pm-pill">{i.payment_method}</div>}
+                    </td>
+                    <td data-label="Total" className="r mono strong nowrap">{money(i.total, cur)}</td>
+                    <td data-label="" className="r nowrap" onClick={(e) => e.stopPropagation()}>
+                      {i.status === 'issued' && (
+                        <button
+                          type="button"
+                          className="btn xs soft"
+                          onClick={() => setMarkPaidInv(i)}
+                        >
+                          <Icon name="checkCircle" size={13} /> Mark paid
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <InfiniteScrollSentinel
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadMore}
+              shown={rows.length}
+              total={total}
+              label="invoices"
+            />
+          </>
         )}
       </div>
 
@@ -694,6 +959,20 @@ export default function Invoices() {
       {modal?.type === 'view' && (
         <Modal title="Invoice preview" subtitle="Print or download the PDF receipt to share manually." xl onClose={() => setModal(null)}>
           <Detail id={modal.id} cur={cur} onChanged={reload} onClose={() => setModal(null)} />
+        </Modal>
+      )}
+      {markPaidInv && (
+        <Modal
+          title="Mark invoice as paid"
+          subtitle="Select how the customer paid for this bill."
+          onClose={() => setMarkPaidInv(null)}
+        >
+          <MarkPaidModal
+            invoice={markPaidInv}
+            cur={cur}
+            onClose={() => setMarkPaidInv(null)}
+            onDone={() => { setMarkPaidInv(null); reload() }}
+          />
         </Modal>
       )}
     </>

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { initials } from './util.js'
 
 const ICON_PATHS = {
@@ -42,6 +42,10 @@ const ICON_PATHS = {
   menu: <><line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="18" x2="20" y2="18" /></>,
   lock: <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>,
   creditCard: <><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></>,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></>,
+  filter: <><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></>,
+  bank: <><path d="M3 21h18M4 10h16M6 10v8M10 10v8M14 10v8M18 10v8M12 3 3 8h18L12 3Z" /></>,
+  smartphone: <><rect x="5" y="2" width="14" height="20" rx="2" /><line x1="12" y1="18" x2="12.01" y2="18" /></>,
 }
 
 export function Icon({ name, size = 18, strokeWidth = 1.85, className = '' }) {
@@ -262,6 +266,244 @@ export const Badge = ({ kind = 'gray', dot = false, children }) => (
 export const Spinner = () => <div className="spinner" role="status" aria-label="Loading" />
 export const Center = ({ children }) => <div className="center">{children}</div>
 
+/* ---------- Loading Skeletons ---------- */
+export function Skeleton({ w = '100%', h = 14, r, className = '', style = {} }) {
+  return (
+    <span
+      className={'skel ' + className}
+      aria-hidden="true"
+      style={{
+        width: typeof w === 'number' ? `${w}px` : w,
+        height: typeof h === 'number' ? `${h}px` : h,
+        ...(r !== undefined ? { borderRadius: typeof r === 'number' ? `${r}px` : r } : {}),
+        ...style,
+      }}
+    />
+  )
+}
+
+export function StatCardsSkeleton({ count = 4 }) {
+  return (
+    <div className={'stats' + (count === 3 ? ' three' : '')} aria-busy="true" aria-label="Loading stats">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="card stat">
+          <div className="stat-top">
+            <Skeleton w="52%" h={13} />
+            <Skeleton w={42} h={42} r={12} />
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            <Skeleton w="64%" h={26} />
+            <Skeleton w="78%" h={12} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function TableSkeleton({ rows = 6, cols = 5, withAvatar = false }) {
+  const gridCols = `repeat(${cols}, minmax(0, 1fr))`
+  return (
+    <div className="skel-table-wrap" aria-busy="true" aria-label="Loading table">
+      <div className="skel-tr skel-thead" style={{ gridTemplateColumns: gridCols }}>
+        {Array.from({ length: cols }).map((_, c) => (
+          <Skeleton key={c} w={c === cols - 1 ? '45%' : '60%'} h={10} style={{ justifySelf: c === cols - 1 ? 'end' : 'start' }} />
+        ))}
+      </div>
+      {Array.from({ length: rows }).map((_, r) => (
+        <div key={r} className="skel-tr" style={{ gridTemplateColumns: gridCols }}>
+          {Array.from({ length: cols }).map((_, c) => {
+            if (c === 0 && withAvatar) {
+              return (
+                <div key={c} className="skel-row-cell">
+                  <Skeleton w={34} h={34} className="round" style={{ flex: 'none' }} />
+                  <div className="stack" style={{ gap: 6, flex: 1 }}>
+                    <Skeleton w="72%" h={13} />
+                    <Skeleton w="48%" h={10} />
+                  </div>
+                </div>
+              )
+            }
+            const w = c === 0 ? '70%' : c === cols - 1 ? '50%' : `${55 + ((r + c) % 3) * 14}%`
+            return (
+              <Skeleton
+                key={c}
+                w={w}
+                h={13}
+                style={{ justifySelf: c === cols - 1 ? 'end' : 'start' }}
+              />
+            )
+          })}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function CardGridSkeleton({ count = 6 }) {
+  return (
+    <div className="cust-grid" aria-busy="true" aria-label="Loading cards">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="card cust-card">
+          <div className="cust-card-head">
+            <Skeleton w={42} h={42} className="round" style={{ flex: 'none' }} />
+            <div className="stack" style={{ gap: 6, flex: 1 }}>
+              <Skeleton w="62%" h={14} />
+              <Skeleton w="44%" h={11} />
+            </div>
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            <Skeleton w="72%" h={12} />
+            <Skeleton w="58%" h={12} />
+          </div>
+          <div className="cust-card-stats">
+            <div className="stack" style={{ gap: 6 }}>
+              <Skeleton w="60%" h={10} />
+              <Skeleton w="80%" h={16} />
+            </div>
+            <div className="stack" style={{ gap: 6 }}>
+              <Skeleton w="55%" h={10} />
+              <Skeleton w="45%" h={16} />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function DetailHeroSkeleton() {
+  return (
+    <div className="skel-hero" aria-busy="true" aria-label="Loading details">
+      <div className="cust-hero-main">
+        <Skeleton w={62} h={62} r={18} style={{ flex: 'none' }} />
+        <div className="stack" style={{ gap: 10 }}>
+          <Skeleton w={220} h={24} />
+          <Skeleton w={180} h={13} />
+        </div>
+      </div>
+      <div className="row" style={{ gap: 10 }}>
+        <Skeleton w={110} h={34} className="round" />
+        <Skeleton w={100} h={34} className="round" />
+      </div>
+    </div>
+  )
+}
+
+export function DashboardSkeleton() {
+  const barHeights = [
+    [42, 30], [68, 52], [35, 25], [88, 70], [60, 48], [94, 72], [55, 38],
+  ]
+  return (
+    <div aria-busy="true" aria-label="Loading dashboard">
+      <StatCardsSkeleton count={4} />
+
+      <div className="dash-grid">
+        <div className="card">
+          <div className="card-head">
+            <div className="stack" style={{ gap: 6 }}>
+              <Skeleton w={150} h={16} />
+              <Skeleton w={240} h={12} />
+            </div>
+            <Skeleton w={140} h={34} className="round" />
+          </div>
+          <div className="card-body">
+            <div className="row" style={{ gap: 16, marginBottom: 12 }}>
+              <Skeleton w={70} h={12} />
+              <Skeleton w={80} h={12} />
+            </div>
+            <div className="skel-bars">
+              {barHeights.map(([a, b], i) => (
+                <div key={i} className="skel-bar-pair">
+                  <Skeleton w={22} h={`${a}%`} r="8px 8px 2px 2px" />
+                  <Skeleton w={22} h={`${b}%`} r="8px 8px 2px 2px" />
+                </div>
+              ))}
+            </div>
+            <div className="chart-x" style={{ marginTop: 6 }}>
+              {barHeights.map((_, i) => (
+                <Skeleton key={i} w={28} h={11} style={{ margin: '0 auto' }} />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div className="stack" style={{ gap: 6 }}>
+              <Skeleton w={130} h={16} />
+              <Skeleton w={180} h={12} />
+            </div>
+          </div>
+          <div className="card-body">
+            <div className="donut-wrap">
+              <Skeleton w={128} h={128} className="round" style={{ flex: 'none' }} />
+              <div className="breakdown-list">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="row-between">
+                    <Skeleton w={72} h={13} />
+                    <Skeleton w={52} h={16} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="method-list">
+              <Skeleton w={120} h={11} />
+              {[0, 1].map((i) => (
+                <div key={i} className="stack" style={{ gap: 6 }}>
+                  <div className="row-between">
+                    <Skeleton w={95} h={12} />
+                    <Skeleton w={58} h={12} />
+                  </div>
+                  <Skeleton w="100%" h={8} className="round" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="dash-grid bottom">
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div className="card-head">
+            <div className="stack" style={{ gap: 6 }}>
+              <Skeleton w={135} h={16} />
+              <Skeleton w={155} h={12} />
+            </div>
+            <Skeleton w={74} h={28} className="round" />
+          </div>
+          <TableSkeleton rows={5} cols={4} withAvatar />
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div className="stack" style={{ gap: 6 }}>
+              <Skeleton w={130} h={16} />
+              <Skeleton w={175} h={12} />
+            </div>
+            <Skeleton w={74} h={28} className="round" />
+          </div>
+          <div className="watch-list">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="watch-item">
+                <div className="stack" style={{ gap: 7, flex: 1 }}>
+                  <Skeleton w="62%" h={13} />
+                  <Skeleton w="45%" h={11} />
+                  <Skeleton w={150} h={7} className="round" />
+                </div>
+                <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
+                  <Skeleton w={72} h={20} className="round" />
+                  <Skeleton w={50} h={11} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function Empty({ icon = 'invoices', title, hint, action }) {
   return (
     <div className="empty">
@@ -297,3 +539,133 @@ export function ErrorNote({ message, onRetry }) {
 }
 
 export const statusKind = { issued: 'blue', paid: 'green', cancelled: 'gray' }
+
+/* ---------- Themed Warning / Confirm Dialog ---------- */
+const ConfirmCtx = createContext(async () => false)
+export const useConfirm = () => useContext(ConfirmCtx)
+
+export function ConfirmProvider({ children }) {
+  const [state, setState] = useState(null) // { title, message, detail, confirmText, cancelText, tone, resolve }
+
+  const confirm = useCallback((opts) => {
+    const normalized = typeof opts === 'string' ? { message: opts } : (opts || {})
+    return new Promise((resolve) => {
+      setState({
+        title: normalized.title || (normalized.tone === 'danger' ? 'Are you sure?' : 'Please confirm'),
+        message: normalized.message || '',
+        detail: normalized.detail || '',
+        confirmText: normalized.confirmText || (normalized.tone === 'danger' ? 'Delete' : 'Confirm'),
+        cancelText: normalized.cancelText || 'Cancel',
+        tone: normalized.tone || 'warn', // 'warn' | 'danger' | 'info'
+        resolve,
+      })
+    })
+  }, [])
+
+  const close = useCallback((result) => {
+    setState((prev) => {
+      if (prev) prev.resolve(result)
+      return null
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!state) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') close(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [state, close])
+
+  return (
+    <ConfirmCtx.Provider value={confirm}>
+      {children}
+      {state && (
+        <div
+          className="overlay confirm-overlay"
+          onMouseDown={(e) => e.target === e.currentTarget && close(false)}
+        >
+          <div className={'confirm-dialog tone-' + state.tone} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+            <div className="confirm-head">
+              <div className={'confirm-ico ' + state.tone}>
+                <Icon
+                  name={state.tone === 'danger' ? 'trash' : state.tone === 'info' ? 'alert' : 'alert'}
+                  size={22}
+                />
+              </div>
+              <div className="confirm-copy">
+                <h3 id="confirm-title">{state.title}</h3>
+                {state.message && <p>{state.message}</p>}
+              </div>
+              <button type="button" className="icon-btn sm" onClick={() => close(false)} aria-label="Close">
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            {state.detail && (
+              <div className={'note ' + (state.tone === 'danger' ? 'err' : state.tone === 'info' ? 'info' : 'warn')} style={{ marginBottom: 0 }}>
+                <Icon name="alert" size={15} />
+                <span>{state.detail}</span>
+              </div>
+            )}
+            <div className="confirm-actions">
+              <button type="button" className="btn" onClick={() => close(false)}>
+                {state.cancelText}
+              </button>
+              <button
+                type="button"
+                className={'btn ' + (state.tone === 'danger' ? 'danger-solid' : state.tone === 'warn' ? 'orange' : 'primary')}
+                onClick={() => close(true)}
+                autoFocus
+              >
+                {state.confirmText}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </ConfirmCtx.Provider>
+  )
+}
+
+/* ---------- Infinite Scroll Sentinel ---------- */
+export function InfiniteScrollSentinel({ hasMore, loadingMore, onLoadMore, shown = 0, total = 0, label = 'items' }) {
+  const ref = useRef(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !hasMore || loadingMore) return
+    if (typeof IntersectionObserver === 'undefined') return
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) onLoadMore()
+      },
+      { rootMargin: '260px' },
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [hasMore, loadingMore, onLoadMore])
+
+  if (!total && !hasMore) return null
+
+  return (
+    <div ref={ref} className="scroll-foot">
+      <span className="scroll-count">
+        Showing <b>{shown}</b> of <b>{total}</b> {label}
+      </span>
+      {loadingMore && (
+        <span className="scroll-loading">
+          <span className="spinner-xs" aria-hidden="true" /> Loading more…
+        </span>
+      )}
+      {!loadingMore && hasMore && (
+        <button type="button" className="btn sm soft" onClick={onLoadMore}>
+          Load more
+        </button>
+      )}
+      {!hasMore && total > 0 && shown >= total && (
+        <span className="scroll-done">All {label} loaded</span>
+      )}
+    </div>
+  )
+}

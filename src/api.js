@@ -103,19 +103,25 @@ export const api = {
   deleteMe: () => request('/users/me', { method: 'DELETE' }),
   createBusiness: (b) => request('/business', { method: 'POST', body: b }),
   updateBusiness: (b) => request('/business', { method: 'PATCH', body: b }),
+  // dashboard
+  dashboard: (p) => request('/dashboard' + qs(p)),
   // stock
   stock: (p) => request('/stock' + qs(p)),
+  stockItem: (id) => request(`/stock/${id}`),
+  stockHistory: (p) => request('/stock/history' + qs(p)),
+  stockItemHistory: (id, p) => request(`/stock/${id}/history` + qs(p)),
   createStock: (b) => request('/stock', { method: 'POST', body: b }),
   updateStock: (id, b) => request(`/stock/${id}`, { method: 'PATCH', body: b }),
   adjustStock: (id, b) => request(`/stock/${id}/adjust`, { method: 'POST', body: b }),
   deleteStock: (id) => request(`/stock/${id}`, { method: 'DELETE' }),
   // customers
   customers: (p) => request('/customers' + qs(p)),
+  customer: (id) => request(`/customers/${id}`),
   customerByPhone: (phone) => request(`/customers/by-phone/${encodeURIComponent(phone)}`),
   createCustomer: (b) => request('/customers', { method: 'POST', body: b }),
   updateCustomer: (id, b) => request(`/customers/${id}`, { method: 'PATCH', body: b }),
   deleteCustomer: (id) => request(`/customers/${id}`, { method: 'DELETE' }),
-  customerInvoices: (id) => request(`/customers/${id}/invoices`),
+  customerInvoices: (id, p) => request(`/customers/${id}/invoices` + qs(p)),
   // invoices
   invoices: (p) => request('/invoices' + qs(p)),
   invoice: (id) => request(`/invoices/${id}`),
