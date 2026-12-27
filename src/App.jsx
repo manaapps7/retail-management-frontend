@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth.jsx'
-import { Center, ErrorNote, Icon, Spinner } from './ui.jsx'
+import { Center, ErrorNote, Icon, Spinner, useConfirm } from './ui.jsx'
 import AuthPage from './pages/Auth.jsx'
 import Onboarding from './pages/Onboarding.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -14,9 +14,23 @@ import Settings from './pages/Settings.jsx'
 import NotFound from './pages/NotFound.jsx'
 
 function Layout() {
-  const { me, logout } = useAuth()
+  const { logout } = useAuth()
+  const confirm = useConfirm()
   const [navOpen, setNavOpen] = useState(false)
   const location = useLocation()
+
+  async function handleLogout() {
+    const ok = await confirm({
+      title: 'Log out of ManaBill?',
+      message: 'You will need to sign in again to access your workspace.',
+      confirmText: 'Log out',
+      cancelText: 'Stay signed in',
+      tone: 'warn',
+    })
+    if (!ok) return
+    closeNav()
+    logout()
+  }
 
   const workspaceLinks = [
     ['/dashboard', 'Dashboard', 'dashboard'],
@@ -76,7 +90,7 @@ function Layout() {
         </nav>
 
         <div className="sidefoot">
-          <button type="button" className="side-logout" onClick={logout}>
+          <button type="button" className="side-logout" onClick={handleLogout}>
             <Icon name="logout" size={15} />
             <span>Log out</span>
           </button>
@@ -93,7 +107,7 @@ function Layout() {
           <Route path="/customers" element={<Customers />} />
           <Route path="/customers/:id" element={<CustomerDetail />} />
           <Route path="/settings" element={<Settings />} />
-          <Route path="/business" element={<Navigate to="/settings?tab=business" replace />} />
+          <Route path="/business" element={<Navigate to="/settings" replace />} />
           <Route path="/404" element={<NotFound />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

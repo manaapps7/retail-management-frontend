@@ -237,7 +237,7 @@ export default function Stock() {
 
   const [modal, setModal] = useState(null) // {type:'edit'|'adjust', item?}
   const stats = summary || { total: 0, stock_value: 0, low_count: 0, out_count: 0 }
-  const hasFilters = Boolean(q || stockStatus !== 'all' || sort !== 'name_asc')
+  const hasFilters = Boolean(q || stockStatus !== 'all')
 
   const done = () => {
     setModal(null)
@@ -247,7 +247,6 @@ export default function Stock() {
   const clearFilters = () => {
     setQ('')
     setStockStatus('all')
-    setSort('name_asc')
   }
 
   const openItem = (item) => navigate(`/stock/${item.id}`, { state: { item } })
