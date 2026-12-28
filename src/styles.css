@@ -776,18 +776,31 @@ tbody tr.click:hover { background: #f0f9ff; }
 
 /* ---------- Full-screen Split Auth Page (Login / Signup / Forgot / Reset) ---------- */
 .auth-page {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  background: #ffffff;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: stretch;
+  background-color: #f2f7fc;
+  background-image:
+    radial-gradient(circle at 12% 14%, rgba(53, 181, 229, 0.12) 0%, transparent 44%),
+    radial-gradient(circle at 88% 88%, rgba(247, 127, 30, 0.09) 0%, transparent 46%);
 }
 .auth-left {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 28px clamp(24px, 5vw, 56px);
-  background: #ffffff;
-  min-height: 100vh;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(16px, 3vh, 32px) clamp(20px, 4vw, 52px);
+  background: transparent;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+.auth-brand-mobile {
+  display: none;
 }
 .auth-brand {
   display: inline-flex;
@@ -820,8 +833,14 @@ tbody tr.click:hover { background: #f0f9ff; }
 }
 .auth-box {
   width: 100%;
-  max-width: 390px;
+  max-width: 430px;
   margin: 24px auto;
+  padding: 36px 34px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(203, 217, 232, 0.75);
+  box-shadow: 0 20px 44px -18px rgba(11, 27, 50, 0.12), 0 4px 12px -4px rgba(11, 27, 50, 0.04);
 }
 .auth-box h1 {
   font-size: clamp(28px, 3vw, 34px);
@@ -875,53 +894,23 @@ tbody tr.click:hover { background: #f0f9ff; }
 }
 
 .auth-right {
-  background: linear-gradient(155deg, #0284c7 0%, #0369a1 58%, #075985 100%);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: clamp(28px, 4vw, 48px);
+  padding: clamp(16px, 3vh, 32px) clamp(16px, 2.5vw, 36px);
+  min-height: 0;
+  min-width: 0;
   position: relative;
 }
-.auth-right::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 85% 12%, rgba(56, 189, 248, 0.28) 0%, transparent 45%),
-              radial-gradient(circle at 12% 88%, rgba(249, 115, 22, 0.22) 0%, transparent 45%);
-  pointer-events: none;
-}
-.auth-right-inner {
-  width: 100%;
-  max-width: 560px;
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-}
-.auth-right-copy h2 {
-  font-size: clamp(28px, 3vw, 36px);
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  line-height: 1.12;
-  color: #ffffff;
-  margin-bottom: 12px;
-}
-.auth-right-copy p {
-  font-size: 14.5px;
-  line-height: 1.65;
-  color: rgba(255, 255, 255, 0.88);
-  max-width: 480px;
-}
-.auth-right-copy .auth-aside-badge {
-  color: #ffffff;
-  margin-bottom: 14px;
-}
-.auth-illus {
-  width: 100%;
-  height: auto;
+.auth-right-svg {
   display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
 }
 .auth-float-a {
   animation: authFloatA 4.2s ease-in-out infinite;
@@ -941,9 +930,20 @@ tbody tr.click:hover { background: #f0f9ff; }
   .auth-float-a, .auth-float-b { animation: none; }
 }
 @media (max-width: 900px) {
-  .auth-page { grid-template-columns: 1fr; }
+  .auth-page {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-y: auto;
+  }
   .auth-right { display: none; }
-  .auth-left { padding: 24px 20px; }
+  .auth-left {
+    justify-content: center;
+    padding: 24px 16px;
+    overflow-y: visible;
+  }
+  .auth-box { padding: 28px 22px; margin: 0 auto; }
 }
 
 /* ---------- Auth & Onboarding (ManaApps Hero Style) ---------- */
