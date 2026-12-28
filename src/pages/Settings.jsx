@@ -6,7 +6,6 @@ import { BusinessForm } from './Onboarding.jsx'
 
 const TEMPLATE_OPTIONS = [
   { id: 'modern', label: 'Modern A4', desc: 'Clean sky-blue header with status stamp & totals box.' },
-  { id: 'classic', label: 'Classic GST', desc: 'Traditional bordered tax invoice with signature lines.' },
   { id: 'receipt', label: '80mm Receipt', desc: 'Compact thermal printer format for quick counters.' },
 ]
 
@@ -59,7 +58,11 @@ function BusinessSection() {
 function InvoicePrefsSection() {
   const toast = useToast()
   const [tpl, setTpl] = useState(() => {
-    try { return localStorage.getItem('rms_template') || 'modern' } catch { return 'modern' }
+    try {
+      return localStorage.getItem('rms_template') === 'receipt' ? 'receipt' : 'modern'
+    } catch {
+      return 'modern'
+    }
   })
 
   const pick = (id) => {

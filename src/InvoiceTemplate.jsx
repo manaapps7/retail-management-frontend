@@ -3,7 +3,6 @@ import { amountInWords, dateTime, money, num, pctOff, qty } from './util.js'
 
 export const TEMPLATES = [
   { id: 'modern', label: 'Modern', width: 794, page: 'A4' },
-  { id: 'classic', label: 'Classic', width: 794, page: 'A4' },
   { id: 'receipt', label: 'Receipt', width: 320, page: '80mm' },
 ]
 
@@ -40,6 +39,12 @@ function discountLabel(inv) {
   if (d <= 0 || sub <= 0) return 'Discount'
   const pct = Math.round((d / sub) * 1000) / 10
   return `Discount (${pct}%)`
+}
+
+function fmtRoundOff(val, cur) {
+  const r = num(val)
+  if (r === 0) return ''
+  return `${r > 0 ? '+' : '-'} ${money(Math.abs(r), cur)}`
 }
 
 /* ------------------------------ Modern ------------------------------ */
@@ -121,105 +126,13 @@ function Modern({ business: b, invoice: inv, cur }) {
           <div><span>Subtotal</span><span className="mono">{money(inv.subtotal, cur)}</span></div>
           {num(inv.tax_total) > 0 && <div><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>}
           {num(inv.discount) > 0 && <div><span>{discountLabel(inv)}</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
+          {num(inv.round_off) !== 0 && <div><span>Round off</span><span className="mono">{fmtRoundOff(inv.round_off, cur)}</span></div>}
           <div className="grand"><span>Total</span><span className="mono">{money(inv.total, cur)}</span></div>
         </div>
       </div>
 
       <div className="grow" />
       <div className="m-foot">Thank you for your business!</div>
-    </div>
-  )
-}
-
-/* ------------------------------ Classic ------------------------------ */
-function Classic({ business: b, invoice: inv, cur }) {
-  const hasMrp = inv.items.some((it) => itemMrp(it) > 0)
-  const saved = mrpSavings(inv.items)
-
-  return (
-    <div className="paper paper-a4 t-classic">
-      <Watermark status={inv.status} />
-      <div className="c-title">{b.gstin ? 'TAX INVOICE' : 'INVOICE'}</div>
-      <div className="c-box">
-        <div className="c-top">
-          <div>
-            <div className="c-biz">{b.name}</div>
-            {b.slogan && <div className="c-slogan">{b.slogan}</div>}
-            {bizLines(b).map((l) => <div key={l}>{l}</div>)}
-          </div>
-          <div>
-            <label>Invoice no.</label><b>{inv.invoice_number}</b>
-            <div style={{ height: 8 }} />
-            <label>Date</label>{dateTime(inv.created_at)}
-          </div>
-        </div>
-        <div className="c-pair">
-          <div>
-            <label>Bill to</label>
-            <b>{inv.customer?.name}</b>
-            {inv.customer?.phone && <div>Phn: {inv.customer.phone}</div>}
-            {inv.customer?.email && <div>Email: {inv.customer.email}</div>}
-            {inv.customer?.address && <div>{inv.customer.address}</div>}
-          </div>
-          <div>
-            <label>Payment</label>{inv.payment_method || '—'}
-            <div style={{ height: 8 }} />
-            <label>Status</label><span style={{ textTransform: 'capitalize' }}>{inv.status}</span>
-          </div>
-        </div>
-
-        <table>
-          <thead>
-            <tr>
-              <th style={{ width: 32 }}>#</th>
-              <th>Description</th>
-              <th className="r">Qty</th>
-              {hasMrp && <th className="r">MRP</th>}
-              <th className="r">Rate</th>
-              {hasMrp && <th className="r">Disc.</th>}
-              <th className="r">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {inv.items.map((it, i) => {
-              const mrp = itemMrp(it)
-              const off = pctOff(mrp, it.unit_price)
-              return (
-                <tr key={it.id}>
-                  <td>{i + 1}</td>
-                  <td>{it.name}</td>
-                  <td className="r mono">{qty(it.quantity)} {it.unit}</td>
-                  {hasMrp && <td className="r mono">{mrp > 0 ? money(mrp, cur) : '—'}</td>}
-                  <td className="r mono">{money(it.unit_price, cur)}</td>
-                  {hasMrp && <td className="r mono">{off > 0 ? `${off}%` : '—'}</td>}
-                  <td className="r mono">{money(it.line_subtotal, cur)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-
-        <div className="c-sum">
-          <div>
-            {cur === 'INR' && <><label>Amount in words</label><div>{amountInWords(inv.total)}</div></>}
-            {saved > 0 && <div style={{ marginTop: 8 }}><b>MRP Savings:</b> {money(saved, cur)}</div>}
-            {inv.notes && <div style={{ marginTop: 10 }}><label>Notes</label>{inv.notes}</div>}
-          </div>
-          <div>
-            <div className="line2"><span>Subtotal</span><span className="mono">{money(inv.subtotal, cur)}</span></div>
-            {num(inv.tax_total) > 0 && <div className="line2"><span>Tax</span><span className="mono">{money(inv.tax_total, cur)}</span></div>}
-            {num(inv.discount) > 0 && <div className="line2"><span>{discountLabel(inv)}</span><span className="mono">- {money(inv.discount, cur)}</span></div>}
-            <div className="line2 grand"><span>Total</span><span className="mono">{money(inv.total, cur)}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grow" />
-      <div className="c-sign">
-        <div>Customer signature</div>
-        <div>For {b.name}</div>
-      </div>
-      <div className="c-fine">This is a computer-generated invoice.</div>
     </div>
   )
 }
@@ -263,6 +176,7 @@ function Receipt({ business: b, invoice: inv, cur }) {
       <div className="x-row"><span>Subtotal</span><span>{money(inv.subtotal, cur)}</span></div>
       {num(inv.tax_total) > 0 && <div className="x-row"><span>Tax</span><span>{money(inv.tax_total, cur)}</span></div>}
       {num(inv.discount) > 0 && <div className="x-row"><span>{discountLabel(inv)}</span><span>- {money(inv.discount, cur)}</span></div>}
+      {num(inv.round_off) !== 0 && <div className="x-row"><span>Round off</span><span>{fmtRoundOff(inv.round_off, cur)}</span></div>}
       {saved > 0 && <div className="x-row"><span>You saved</span><span>{money(saved, cur)}</span></div>}
       <div className="x-dash" />
       <div className="x-row x-grand"><span>TOTAL</span><span>{money(inv.total, cur)}</span></div>
@@ -275,7 +189,6 @@ function Receipt({ business: b, invoice: inv, cur }) {
 }
 
 export default function InvoiceTemplate({ template, ...props }) {
-  if (template === 'classic') return <Classic {...props} />
   if (template === 'receipt') return <Receipt {...props} />
   return <Modern {...props} />
 }
