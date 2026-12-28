@@ -195,7 +195,9 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
   const discountPctDisplay = discountMode === 'percent'
     ? rawDisc
     : subtotal > 0 ? Math.round((discountAmount / subtotal) * 1000) / 10 : 0
-  const total = subtotal - discountAmount
+  const rawTotal = Math.round((subtotal - discountAmount) * 100) / 100
+  const total = rawTotal >= 0 ? Math.floor(rawTotal + 0.5) : rawTotal
+  const roundOff = rawTotal >= 0 ? Math.round((total - rawTotal) * 100) / 100 : 0
 
   const switchDiscountMode = (nextMode) => {
     if (nextMode === discountMode) return
@@ -219,7 +221,7 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
     const filled = lines.filter((l) => l.stock_item_id)
     if (!filled.length) return setError('Add at least one item.')
     if (discountMode === 'percent' && rawDisc > 100) return setError('Discount percentage cannot exceed 100%.')
-    if (total < 0) return setError('Discount cannot exceed the total.')
+    if (rawTotal < 0) return setError('Discount cannot exceed the total.')
     setBusy(true)
     try {
       const inv = await api.createInvoice({
@@ -395,6 +397,12 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
                   <span className="mono">{money(totalMrpSave, cur)}</span>
                 </div>
               )}
+              {roundOff !== 0 && (
+                <div>
+                  <span className="muted">Round off</span>
+                  <span className="mono">{roundOff > 0 ? '+' : '-'} {money(Math.abs(roundOff), cur)}</span>
+                </div>
+              )}
               <div className="grand"><span>Total</span><span className="mono">{money(total, cur)}</span></div>
             </div>
           </div>
@@ -453,6 +461,10 @@ function buildWhatsappInvoiceText(b, inv, cur) {
     const pct = sub > 0 ? Math.round((num(inv.discount) / sub) * 1000) / 10 : 0
     lines.push(`Discount${pct > 0 ? ` (${pct}%)` : ''}: - ${money(inv.discount, cur)}`)
   }
+  if (num(inv.round_off) !== 0) {
+    const ro = num(inv.round_off)
+    lines.push(`Round off: ${ro > 0 ? '+' : '-'} ${money(Math.abs(ro), cur)}`)
+  }
   lines.push(`*TOTAL: ${money(inv.total, cur)}*`)
 
   if (inv.notes) lines.push(sep, `Note: ${inv.notes}`)
@@ -463,7 +475,13 @@ function buildWhatsappInvoiceText(b, inv, cur) {
 /* ------------------------------------------------------------------ */
 /* Invoice detail: template preview, print, actions                    */
 /* ------------------------------------------------------------------ */
-const loadTemplate = () => { try { return localStorage.getItem('rms_template') || 'modern' } catch { return 'modern' } }
+const loadTemplate = () => {
+  try {
+    return localStorage.getItem('rms_template') === 'receipt' ? 'receipt' : 'modern'
+  } catch {
+    return 'modern'
+  }
+}
 
 function Detail({ id, cur, onChanged, onClose }) {
   const toast = useToast()
