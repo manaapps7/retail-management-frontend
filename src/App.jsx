@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth.jsx'
+import { useTheme } from './theme.jsx'
 import { Center, ErrorNote, Icon, Spinner, useConfirm } from './ui.jsx'
 import AuthPage from './pages/Auth.jsx'
 import Onboarding from './pages/Onboarding.jsx'
@@ -15,6 +16,7 @@ import NotFound from './pages/NotFound.jsx'
 
 function Layout() {
   const { logout } = useAuth()
+  const { theme, toggleTheme } = useTheme()
   const confirm = useConfirm()
   const [navOpen, setNavOpen] = useState(false)
   const location = useLocation()
@@ -51,9 +53,20 @@ function Layout() {
           <img src="/logo.png" alt="ManaApps" className="brand-logo-img" style={{ width: 30, height: 30 }} />
           <span style={{ fontSize: 16 }}>ManaBill</span>
         </div>
-        <Link to="/invoices?new=1" className="icon-btn" aria-label="New invoice" style={{ color: 'var(--accent)' }}>
-          <Icon name="plus" size={20} />
-        </Link>
+        <div className="row" style={{ gap: 2 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+          </button>
+          <Link to="/invoices?new=1" className="icon-btn" aria-label="New invoice" style={{ color: 'var(--accent)' }}>
+            <Icon name="plus" size={20} />
+          </Link>
+        </div>
       </div>
 
       {navOpen && <div className="mobile-backdrop" onClick={closeNav} />}
@@ -90,6 +103,10 @@ function Layout() {
         </nav>
 
         <div className="sidefoot">
+          <button type="button" className="side-theme" onClick={toggleTheme}>
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
+            <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+          </button>
           <button type="button" className="side-logout" onClick={handleLogout}>
             <Icon name="logout" size={15} />
             <span>Log out</span>

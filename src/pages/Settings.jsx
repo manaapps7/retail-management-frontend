@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
+import { useTheme } from '../theme.jsx'
 import { Avatar, Badge, ErrorNote, Field, Icon, PageHead, useFormValidation, useToast } from '../ui.jsx'
 import { BusinessForm } from './Onboarding.jsx'
 
@@ -242,13 +243,71 @@ function AccountSection() {
   )
 }
 
+function AppearanceSection() {
+  const { theme, setTheme } = useTheme()
+  const toast = useToast()
+
+  const pick = (next) => {
+    if (next === theme) return
+    setTheme(next)
+    toast(next === 'dark' ? 'Dark mode enabled' : 'Light mode enabled')
+  }
+
+  return (
+    <div className="settings-panel">
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <h2>Appearance</h2>
+            <p>Switch between light and dark mode for your workspace. Printed invoices always stay crisp white.</p>
+          </div>
+        </div>
+        <div className="card-body">
+          <div className="tpl-cards">
+            {[
+              { id: 'light', label: 'Light mode', desc: 'Clean sky-blue daylight workspace.' },
+              { id: 'dark', label: 'Dark mode', desc: 'Low-glare navy slate theme for night billing.' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={'tpl-card' + (theme === opt.id ? ' on' : '')}
+                onClick={() => pick(opt.id)}
+              >
+                <div className={'theme-mock ' + opt.id}>
+                  <div className="tm-side" />
+                  <div className="tm-main">
+                    <div className="tm-bar accent" />
+                    <div className="tm-bar" />
+                    <div className="tm-grid">
+                      <span />
+                      <span />
+                    </div>
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 6, width: '100%' }}>
+                  <Icon name={opt.id === 'dark' ? 'moon' : 'sun'} size={15} />
+                  <b>{opt.label}</b>
+                  {theme === opt.id && <span className="tpl-check"><Icon name="checkCircle" size={16} /></span>}
+                </div>
+                <small>{opt.desc}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Settings() {
   return (
     <>
-      <PageHead title="Settings" sub="Manage your business profile, invoice layout, security, and account." />
+      <PageHead title="Settings" sub="Manage your business profile, appearance, invoice layout, security, and account." />
 
       <div className="settings-stack">
         <BusinessSection />
+        <AppearanceSection />
         <InvoicePrefsSection />
         <SecuritySection />
         <AccountSection />
