@@ -28,7 +28,7 @@ function Donut({ segments, size = 128, stroke = 16, centerLabel, centerValue }) 
   return (
     <div style={{ position: 'relative', width: size, height: size, flex: 'none' }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="donut-svg" style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-2)" strokeWidth={stroke} />
         {total > 0 && segments.map((seg) => {
           if (seg.value <= 0) return null
           const dash = (seg.value / total) * c

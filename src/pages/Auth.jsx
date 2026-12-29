@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
+import { useTheme } from '../theme.jsx'
 import { Field, Icon, useFormValidation } from '../ui.jsx'
 
 function isAlreadyExistsError(err) {
@@ -26,6 +27,7 @@ function initialModeFromPath(pathname) {
 
 export default function AuthPage() {
   const { login } = useAuth()
+  const { theme, toggleTheme } = useTheme()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -176,9 +178,20 @@ export default function AuthPage() {
 
   return (
     <div className="auth-page">
+      <button
+        type="button"
+        className="auth-theme-btn"
+        onClick={toggleTheme}
+        aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+      >
+        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
+        <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+      </button>
+
       <div className="auth-right" aria-hidden="true">
         <img
-          src="/loginsingup.svg?v=3"
+          src={theme === 'dark' ? '/loginsingup-dark.svg' : '/loginsingup.svg?v=3'}
           alt="Create bills, track stock, and send invoices on WhatsApp in one tap"
           className="auth-right-svg"
         />
