@@ -48,6 +48,8 @@ const ICON_PATHS = {
   smartphone: <><rect x="5" y="2" width="14" height="20" rx="2" /><line x1="12" y1="18" x2="12.01" y2="18" /></>,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-17.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" /></>,
   moon: <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />,
+  calendar: <><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>,
+  chevronDown: <polyline points="6 9 12 15 18 9" />,
 }
 
 export function Icon({ name, size = 18, strokeWidth = 1.85, className = '' }) {
@@ -286,7 +288,7 @@ export function Skeleton({ w = '100%', h = 14, r, className = '', style = {} }) 
 
 export function StatCardsSkeleton({ count = 4 }) {
   return (
-    <div className={'stats' + (count === 3 ? ' three' : '')} aria-busy="true" aria-label="Loading stats">
+    <div className={'stats' + (count === 3 ? ' three' : count === 5 ? ' five' : '')} aria-busy="true" aria-label="Loading stats">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="card stat">
           <div className="stat-top">
