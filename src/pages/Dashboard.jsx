@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { money, moneyCompact, num, qty, relativeDate, useLoad } from '../util.js'
-import { Avatar, Badge, DashboardSkeleton, Empty, ErrorNote, Icon, Modal, statusKind } from '../ui.jsx'
+import { Avatar, Badge, DashboardSkeleton, Empty, ErrorNote, Icon, Modal, Select, statusKind } from '../ui.jsx'
 import { AdjustForm } from './Stock.jsx'
 
 const PERIODS = [
@@ -367,19 +367,16 @@ export default function Dashboard() {
           </p>
         </div>
         <div className="row">
-          <div className="dash-select-pill">
-            <Icon name="calendar" size={14} className="dash-sel-ico" />
-            <select
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              aria-label="Dashboard period"
-            >
-              {PERIODS.map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
-              ))}
-            </select>
-            <Icon name="chevronDown" size={14} className="dash-sel-chev" />
-          </div>
+          <Select
+            variant="pill"
+            icon="calendar"
+            align="right"
+            value={period}
+            onChange={setPeriod}
+            ariaLabel="Dashboard period"
+            searchable={false}
+            options={PERIODS.map((p) => ({ value: p.id, label: p.label }))}
+          />
           <button type="button" className="btn" onClick={reload} title="Refresh dashboard" disabled={loading}>
             <Icon name="refresh" size={15} />
             Refresh

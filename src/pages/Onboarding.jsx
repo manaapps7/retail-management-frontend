@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { clean } from '../util.js'
-import { ErrorNote, Field, Icon, useConfirm, useFormValidation } from '../ui.jsx'
+import { ErrorNote, Field, Icon, Select, useConfirm, useFormValidation } from '../ui.jsx'
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED']
 
@@ -54,9 +54,15 @@ export function BusinessForm({ initial, submitLabel, onSubmit }) {
       <Field label="Address"><textarea name="address" value={f.address} onChange={set('address')} placeholder="Shop address shown on invoices" /></Field>
       <div className="grid2">
         <Field label="Currency">
-          <select name="currency" value={f.currency} onChange={set('currency')}>
-            {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-          </select>
+          <Select
+            name="currency"
+            variant="field"
+            value={f.currency}
+            ariaLabel="Currency"
+            searchable={false}
+            onChange={(val) => { setF({ ...f, currency: val }); clear('currency') }}
+            options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+          />
         </Field>
         <Field label="Invoice prefix *" error={errors.invoice_prefix} hint="Invoices are numbered like INV-00001">
           <input name="invoice_prefix" required maxLength={10} value={f.invoice_prefix} onChange={set('invoice_prefix')} />

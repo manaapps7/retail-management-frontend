@@ -6,6 +6,7 @@ import { dateTime, money, moneyCompact, num, relativeDate, useDebounced, useInfi
 import {
   Avatar,
   Badge,
+  DatePicker,
   DetailHeroSkeleton,
   Empty,
   ErrorNote,
@@ -13,6 +14,7 @@ import {
   InfiniteScrollSentinel,
   Modal,
   SearchInput,
+  Select,
   StatCardsSkeleton,
   statusKind,
   TableSkeleton,
@@ -304,31 +306,56 @@ export default function CustomerDetail() {
           <div style={{ padding: '14px 20px 0' }}>
             <div className="filter-row" style={{ marginBottom: 12 }}>
               <SearchInput value={invQ} onChange={setInvQ} placeholder="Search invoice #…" />
-              <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)} aria-label="Filter by status">
-                <option value="">All statuses</option>
-                <option value="issued">Issued</option>
-                <option value="paid">Paid</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-              <select value={invMethod} onChange={(e) => setInvMethod(e.target.value)} aria-label="Filter by payment method">
-                <option value="">All methods</option>
-                {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-                <option value="none">Unspecified</option>
-              </select>
-              <div className="date-group">
-                <span>From</span>
-                <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
-              </div>
-              <div className="date-group">
-                <span>To</span>
-                <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
-              </div>
-              <select value={invSort} onChange={(e) => setInvSort(e.target.value)} aria-label="Sort invoices">
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-                <option value="highest">Highest</option>
-                <option value="lowest">Lowest</option>
-              </select>
+              <Select
+                value={invStatus}
+                onChange={setInvStatus}
+                ariaLabel="Filter by status"
+                searchable={false}
+                options={[
+                  { value: '', label: 'All statuses' },
+                  { value: 'issued', label: 'Issued' },
+                  { value: 'paid', label: 'Paid' },
+                  { value: 'cancelled', label: 'Cancelled' },
+                ]}
+              />
+              <Select
+                value={invMethod}
+                onChange={setInvMethod}
+                ariaLabel="Filter by payment method"
+                searchable={false}
+                options={[
+                  { value: '', label: 'All methods' },
+                  ...PAYMENT_METHODS.map((m) => ({ value: m, label: m })),
+                  { value: 'none', label: 'Unspecified' },
+                ]}
+              />
+              <DatePicker
+                label="From"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={setDateFrom}
+                ariaLabel="From date"
+              />
+              <DatePicker
+                label="To"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={setDateTo}
+                ariaLabel="To date"
+              />
+              <Select
+                value={invSort}
+                onChange={setInvSort}
+                align="right"
+                ariaLabel="Sort invoices"
+                searchable={false}
+                options={[
+                  { value: 'newest', label: 'Newest' },
+                  { value: 'oldest', label: 'Oldest' },
+                  { value: 'highest', label: 'Highest' },
+                  { value: 'lowest', label: 'Lowest' },
+                ]}
+              />
               {hasFilters && (
                 <button type="button" className="btn sm ghost" onClick={clearFilters}>
                   <Icon name="x" size={14} /> Clear
