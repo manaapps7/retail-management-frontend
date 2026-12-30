@@ -22,6 +22,7 @@ import {
 import {
   Avatar,
   Badge,
+  DatePicker,
   Empty,
   ErrorNote,
   Field,
@@ -30,6 +31,7 @@ import {
   Modal,
   PageHead,
   SearchInput,
+  Select,
   Spinner,
   StatCardsSkeleton,
   statusKind,
@@ -47,6 +49,41 @@ const PAYMENT_METHODS = [
   { value: 'Other', icon: 'checkCircle' },
 ]
 const PAYMENT_METHOD_NAMES = PAYMENT_METHODS.map((m) => m.value)
+
+const INVOICE_PERIODS = [
+  { id: 'all', label: 'All' },
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: 'last_week', label: 'Last Week' },
+]
+
+function localYmd(d) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function invoicePeriodDates(id) {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  if (id === 'today') {
+    const s = localYmd(today)
+    return { from: s, to: s }
+  }
+  if (id === 'yesterday') {
+    const y = new Date(today)
+    y.setDate(y.getDate() - 1)
+    const s = localYmd(y)
+    return { from: s, to: s }
+  }
+  if (id === 'last_week') {
+    const start = new Date(today)
+    start.setDate(start.getDate() - 6)
+    return { from: localYmd(start), to: localYmd(today) }
+  }
+  return { from: '', to: '' }
+}
 
 let lineKey = 0
 const newLine = () => ({ key: ++lineKey, stock_item_id: '', quantity: '1', unit_price: '' })
@@ -217,9 +254,10 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
   async function submit(e) {
     e.preventDefault()
     setError('')
+    const hasMissingItem = lines.some((l) => !l.stock_item_id)
     if (!validate(e.currentTarget)) return
     const filled = lines.filter((l) => l.stock_item_id)
-    if (!filled.length) return setError('Add at least one item.')
+    if (!filled.length || hasMissingItem) return setError('Please select an item for every row.')
     if (discountMode === 'percent' && rawDisc > 100) return setError('Discount percentage cannot exceed 100%.')
     if (rawTotal < 0) return setError('Discount cannot exceed the total.')
     setBusy(true)
@@ -270,21 +308,26 @@ function NewInvoice({ cur, initialPhone = '', initialName = '', onCreated, onClo
         <div className="lines">
           {priced.map((l, idx) => (
             <div className="line" key={l.key}>
-              <select
+              <Select
                 name={`item_${idx}`}
-                className={errors[`item_${idx}`] ? 'is-invalid' : undefined}
-                required
+                variant="field"
+                invalid={Boolean(errors[`item_${idx}`])}
                 value={l.stock_item_id}
-                onChange={(e) => { setLine(l.key, { stock_item_id: e.target.value, unit_price: '' }); clear(`item_${idx}`) }}
-                aria-label="Item"
-              >
-                <option value="">Select item…</option>
-                {stock.map((s) => (
-                  <option key={s.id} value={s.id} disabled={num(s.quantity) <= 0}>
-                    {s.name} ({num(s.quantity) <= 0 ? 'out of stock' : `${qty(s.quantity)} ${s.unit} left`})
-                  </option>
-                ))}
-              </select>
+                placeholder="Select item…"
+                ariaLabel="Item"
+                searchable
+                onChange={(val) => { setLine(l.key, { stock_item_id: val, unit_price: '' }); clear(`item_${idx}`); setError('') }}
+                options={stock.map((s) => {
+                  const out = num(s.quantity) <= 0
+                  return {
+                    value: s.id,
+                    label: s.name,
+                    sub: out ? 'Out of stock' : `${qty(s.quantity)} ${s.unit} left`,
+                    subTone: out ? 'red' : undefined,
+                    disabled: out,
+                  }
+                })}
+              />
               <input
                 name={`qty_${idx}`}
                 className={errors[`qty_${idx}`] ? 'is-invalid' : undefined}
@@ -740,11 +783,19 @@ export default function Invoices() {
 
   const [status, setStatus] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('')
+  const [period, setPeriod] = useState('all')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [sort, setSort] = useState('newest')
   const [q, setQ] = useState('')
   const dq = useDebounced(q)
+
+  const pickPeriod = (id) => {
+    setPeriod(id)
+    const { from, to } = invoicePeriodDates(id)
+    setDateFrom(from)
+    setDateTo(to)
+  }
 
   const {
     items: rows,
@@ -802,6 +853,7 @@ export default function Invoices() {
     setQ('')
     setStatus('')
     setPaymentMethod('')
+    setPeriod('all')
     setDateFrom('')
     setDateTo('')
   }
@@ -838,7 +890,7 @@ export default function Invoices() {
         </div>
       )}
 
-      <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+      <div className="toolbar" style={{ justifyContent: 'flex-start', marginBottom: 12, gap: 10 }}>
         <div className="chips" role="tablist" aria-label="Filter by status">
           {[
             ['', 'All', stats.total_count],
@@ -851,29 +903,65 @@ export default function Invoices() {
             </button>
           ))}
         </div>
+
+        <span className="chips-sep" aria-hidden="true" />
+
+        <div className="chips" role="tablist" aria-label="Filter by period">
+          {INVOICE_PERIODS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={period === p.id}
+              className={'chip' + (period === p.id ? ' on' : '')}
+              onClick={() => pickPeriod(p.id)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="filter-row">
         <SearchInput value={q} onChange={setQ} placeholder="Search invoice #, customer or phone…" />
-        <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} aria-label="Filter by payment method">
-          <option value="">All payment methods</option>
-          {PAYMENT_METHOD_NAMES.map((m) => <option key={m} value={m}>{m}</option>)}
-          <option value="none">Unspecified</option>
-        </select>
-        <div className="date-group">
-          <span>From</span>
-          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
-        </div>
-        <div className="date-group">
-          <span>To</span>
-          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
-        </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort invoices">
-          <option value="newest">Sort: Newest</option>
-          <option value="oldest">Sort: Oldest</option>
-          <option value="highest">Sort: Highest amount</option>
-          <option value="lowest">Sort: Lowest amount</option>
-        </select>
+        <Select
+          value={paymentMethod}
+          onChange={setPaymentMethod}
+          ariaLabel="Filter by payment method"
+          searchable={false}
+          options={[
+            { value: '', label: 'All payment methods' },
+            ...PAYMENT_METHOD_NAMES.map((m) => ({ value: m, label: m })),
+            { value: 'none', label: 'Unspecified' },
+          ]}
+        />
+        <DatePicker
+          label="From"
+          value={dateFrom}
+          max={dateTo || undefined}
+          onChange={(val) => { setDateFrom(val); setPeriod(val || dateTo ? 'custom' : 'all') }}
+          ariaLabel="From date"
+        />
+        <DatePicker
+          label="To"
+          value={dateTo}
+          min={dateFrom || undefined}
+          onChange={(val) => { setDateTo(val); setPeriod(val || dateFrom ? 'custom' : 'all') }}
+          ariaLabel="To date"
+        />
+        <Select
+          value={sort}
+          onChange={setSort}
+          align="right"
+          ariaLabel="Sort invoices"
+          searchable={false}
+          options={[
+            { value: 'newest', label: 'Sort: Newest' },
+            { value: 'oldest', label: 'Sort: Oldest' },
+            { value: 'highest', label: 'Sort: Highest amount' },
+            { value: 'lowest', label: 'Sort: Lowest amount' },
+          ]}
+        />
         {hasFilters && (
           <button type="button" className="btn sm ghost" onClick={clearFilters}>
             <Icon name="x" size={14} /> Clear

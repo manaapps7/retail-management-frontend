@@ -13,6 +13,7 @@ import {
   Modal,
   PageHead,
   SearchInput,
+  Select,
   StatCardsSkeleton,
   TableSkeleton,
   useFormValidation,
@@ -306,15 +307,22 @@ export default function Stock() {
         </div>
 
         <div className="row">
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort stock">
-            <option value="name_asc">Sort: Name (A–Z)</option>
-            <option value="name_desc">Sort: Name (Z–A)</option>
-            <option value="qty_asc">Sort: Lowest qty</option>
-            <option value="qty_desc">Sort: Highest qty</option>
-            <option value="price_asc">Sort: Lowest price</option>
-            <option value="price_desc">Sort: Highest price</option>
-            <option value="recent">Sort: Recently updated</option>
-          </select>
+          <Select
+            value={sort}
+            onChange={setSort}
+            align="right"
+            ariaLabel="Sort stock"
+            searchable={false}
+            options={[
+              { value: 'name_asc', label: 'Sort: Name (A–Z)' },
+              { value: 'name_desc', label: 'Sort: Name (Z–A)' },
+              { value: 'qty_asc', label: 'Sort: Lowest qty' },
+              { value: 'qty_desc', label: 'Sort: Highest qty' },
+              { value: 'price_asc', label: 'Sort: Lowest price' },
+              { value: 'price_desc', label: 'Sort: Highest price' },
+              { value: 'recent', label: 'Sort: Recently updated' },
+            ]}
+          />
           {hasFilters && (
             <button type="button" className="btn sm ghost" onClick={clearFilters}>
               <Icon name="x" size={14} /> Clear

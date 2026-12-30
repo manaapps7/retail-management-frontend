@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { initials } from './util.js'
 
 const ICON_PATHS = {
@@ -33,6 +34,7 @@ const ICON_PATHS = {
   arrowLeft: <><path d="M19 12H5M12 19l-7-7 7-7" /></>,
   arrowRight: <><path d="M5 12h14M12 5l7 7-7 7" /></>,
   arrowUpRight: <><path d="M7 17 17 7M7 7h10v10" /></>,
+  chevronLeft: <polyline points="15 18 9 12 15 6" />,
   chevronRight: <polyline points="9 18 15 12 9 6" />,
   copy: <><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></>,
@@ -669,6 +671,528 @@ export function InfiniteScrollSentinel({ hasMore, loadingMore, onLoadMore, shown
       )}
       {!hasMore && total > 0 && shown >= total && (
         <span className="scroll-done">All {label} loaded</span>
+      )}
+    </div>
+  )
+}
+
+/* ---------- Custom Themed Select Dropdown ---------- */
+export function Select({
+  value,
+  onChange,
+  options = [],
+  placeholder = 'Select…',
+  icon,
+  ariaLabel,
+  variant = 'default', // 'default' | 'pill' | 'field'
+  align = 'left',      // 'left' | 'right'
+  invalid = false,
+  disabled = false,
+  searchable,
+  name,
+  className = '',
+  style,
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [activeIdx, setActiveIdx] = useState(-1)
+  const [pos, setPos] = useState(null)
+  const triggerRef = useRef(null)
+  const menuRef = useRef(null)
+  const searchRef = useRef(null)
+
+  const normOptions = useMemo(
+    () =>
+      options.map((o) =>
+        typeof o === 'string'
+          ? { value: o, label: o }
+          : { value: o.value ?? '', label: o.label, sub: o.sub, subTone: o.subTone, disabled: Boolean(o.disabled), icon: o.icon },
+      ),
+    [options],
+  )
+
+  const selected = useMemo(
+    () => normOptions.find((o) => String(o.value) === String(value ?? '')) || null,
+    [normOptions, value],
+  )
+
+  const useSearch = searchable ?? normOptions.length >= 9
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return normOptions
+    return normOptions.filter(
+      (o) =>
+        String(o.label || '').toLowerCase().includes(q) ||
+        String(o.sub || '').toLowerCase().includes(q),
+    )
+  }, [normOptions, query])
+
+  const updatePos = useCallback(() => {
+    const el = triggerRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const estH = Math.min(310, (filtered.length || 1) * 40 + (useSearch ? 52 : 16))
+    const spaceBelow = vh - r.bottom - 10
+    const spaceAbove = r.top - 10
+    const openUp = spaceBelow < Math.min(estH, 210) && spaceAbove > spaceBelow
+    const minW = variant === 'field' ? r.width : Math.max(r.width, 190)
+    const width = Math.min(Math.max(r.width, minW), vw - 20)
+    let left = align === 'right' ? r.right - width : r.left
+    if (left + width > vw - 10) left = vw - width - 10
+    if (left < 10) left = 10
+    const maxHeight = Math.max(140, Math.min(300, openUp ? spaceAbove - 6 : spaceBelow - 6))
+    setPos({
+      left,
+      width,
+      top: openUp ? undefined : r.bottom + 6,
+      bottom: openUp ? vh - r.top + 6 : undefined,
+      maxHeight,
+      openUp,
+    })
+  }, [filtered.length, useSearch, variant, align])
+
+  useEffect(() => {
+    if (!open) return
+    updatePos()
+    const selIdx = filtered.findIndex((o) => String(o.value) === String(value ?? '') && !o.disabled)
+    setActiveIdx(selIdx >= 0 ? selIdx : filtered.findIndex((o) => !o.disabled))
+    if (useSearch) {
+      requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }))
+    }
+
+    const onDown = (e) => {
+      if (triggerRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return
+      setOpen(false)
+    }
+    const onScroll = (e) => {
+      if (menuRef.current?.contains(e.target)) return
+      updatePos()
+    }
+    const onResize = () => updatePos()
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, updatePos, useSearch, filtered, value])
+
+  useEffect(() => {
+    if (!open) setQuery('')
+  }, [open])
+
+  const pick = (opt) => {
+    if (opt.disabled) return
+    onChange(opt.value)
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const move = (dir) => {
+    if (!filtered.length) return
+    let idx = activeIdx
+    for (let i = 0; i < filtered.length; i++) {
+      idx = (idx + dir + filtered.length) % filtered.length
+      if (!filtered[idx].disabled) {
+        setActiveIdx(idx)
+        return
+      }
+    }
+  }
+
+  const onKeyDown = (e) => {
+    if (disabled) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (!open) setOpen(true)
+      else move(1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!open) setOpen(true)
+      else move(-1)
+    } else if (e.key === 'Enter' || (e.key === ' ' && !useSearch)) {
+      if (open && activeIdx >= 0 && filtered[activeIdx] && !filtered[activeIdx].disabled) {
+        e.preventDefault()
+        pick(filtered[activeIdx])
+      } else if (!open) {
+        e.preventDefault()
+        setOpen(true)
+      }
+    }
+  }
+
+  const displayLabel = selected ? selected.label : placeholder
+
+  return (
+    <div className={'msel ' + variant + (open ? ' open' : '') + (invalid ? ' is-invalid' : '') + (className ? ' ' + className : '')} style={style}>
+      {name && <input type="hidden" name={name} value={value ?? ''} />}
+      <button
+        ref={triggerRef}
+        type="button"
+        className="msel-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((o) => !o)}
+        onKeyDown={onKeyDown}
+      >
+        {(icon || selected?.icon) && (
+          <Icon name={selected?.icon || icon} size={14} className="msel-ico" />
+        )}
+        <span className={'msel-label' + (!selected ? ' is-placeholder' : '')}>
+          {displayLabel}
+        </span>
+        <Icon name="chevronDown" size={14} className="msel-chev" />
+      </button>
+
+      {open && pos && createPortal(
+        <div
+          ref={menuRef}
+          className={'msel-menu' + (pos.openUp ? ' up' : '')}
+          style={{
+            left: pos.left,
+            width: pos.width,
+            top: pos.top,
+            bottom: pos.bottom,
+            maxHeight: pos.maxHeight,
+          }}
+          role="listbox"
+          aria-label={ariaLabel || placeholder}
+        >
+          {useSearch && (
+            <div className="msel-search">
+              <Icon name="search" size={14} className="msel-search-ico" />
+              <input
+                ref={searchRef}
+                type="text"
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setActiveIdx(0) }}
+                onKeyDown={onKeyDown}
+                placeholder="Search…"
+                aria-label="Filter options"
+              />
+            </div>
+          )}
+          <div className="msel-list">
+            {!filtered.length ? (
+              <div className="msel-empty">No options found</div>
+            ) : (
+              filtered.map((opt, i) => {
+                const isSelected = String(opt.value) === String(value ?? '')
+                const isActive = i === activeIdx
+                return (
+                  <button
+                    key={`${opt.value}-${i}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    disabled={opt.disabled}
+                    className={
+                      'msel-opt' +
+                      (isSelected ? ' selected' : '') +
+                      (isActive ? ' active' : '') +
+                      (opt.disabled ? ' disabled' : '')
+                    }
+                    onMouseEnter={() => !opt.disabled && setActiveIdx(i)}
+                    onClick={() => pick(opt)}
+                  >
+                    {opt.icon && <Icon name={opt.icon} size={14} className="msel-opt-ico" />}
+                    <span className="msel-opt-main">
+                      <span className="msel-opt-lbl">{opt.label}</span>
+                      {opt.sub && (
+                        <small className={'msel-opt-sub' + (opt.subTone ? ' ' + opt.subTone : '')}>
+                          {opt.sub}
+                        </small>
+                      )}
+                    </span>
+                    {isSelected && <Icon name="check" size={14} strokeWidth={2.5} className="msel-check" />}
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  )
+}
+
+/* ---------- Custom Themed Date Picker ---------- */
+const DP_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const DP_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DP_DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
+
+function dpPad(n) { return String(n).padStart(2, '0') }
+function dpToYmd(d) { return `${d.getFullYear()}-${dpPad(d.getMonth() + 1)}-${dpPad(d.getDate())}` }
+function dpParseYmd(s) {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+function dpFormatLabel(s) {
+  const d = dpParseYmd(s)
+  if (!d) return ''
+  return `${d.getDate()} ${DP_MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`
+}
+
+export function DatePicker({
+  value = '',
+  onChange,
+  label,
+  placeholder = 'Select date',
+  min,
+  max,
+  ariaLabel,
+  align = 'left',
+  disabled = false,
+  className = '',
+}) {
+  const [open, setOpen] = useState(false)
+  const [viewMode, setViewMode] = useState('days') // 'days' | 'months'
+  const [viewDate, setViewDate] = useState(() => dpParseYmd(value) || new Date())
+  const [pos, setPos] = useState(null)
+  const triggerRef = useRef(null)
+  const popRef = useRef(null)
+
+  const todayYmd = useMemo(() => dpToYmd(new Date()), [])
+
+  const updatePos = useCallback(() => {
+    const el = triggerRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const popW = Math.min(286, vw - 20)
+    const popH = 318
+    const spaceBelow = vh - r.bottom - 10
+    const spaceAbove = r.top - 10
+    const openUp = spaceBelow < popH && spaceAbove > spaceBelow
+    let left = align === 'right' ? r.right - popW : r.left
+    if (left + popW > vw - 10) left = vw - popW - 10
+    if (left < 10) left = 10
+    setPos({
+      left,
+      width: popW,
+      top: openUp ? undefined : r.bottom + 6,
+      bottom: openUp ? vh - r.top + 6 : undefined,
+      openUp,
+    })
+  }, [align])
+
+  useEffect(() => {
+    if (!open) return
+    setViewMode('days')
+    setViewDate(dpParseYmd(value) || new Date())
+    updatePos()
+
+    const onDown = (e) => {
+      if (triggerRef.current?.contains(e.target) || popRef.current?.contains(e.target)) return
+      setOpen(false)
+    }
+    const onScroll = (e) => {
+      if (popRef.current?.contains(e.target)) return
+      updatePos()
+    }
+    const onResize = () => updatePos()
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, updatePos, value])
+
+  const year = viewDate.getFullYear()
+  const month = viewDate.getMonth()
+
+  const cells = useMemo(() => {
+    const firstDow = new Date(year, month, 1).getDay()
+    const daysInMonth = new Date(year, month + 1, 0).getDate()
+    const daysInPrev = new Date(year, month, 0).getDate()
+    const list = []
+    for (let i = firstDow - 1; i >= 0; i--) {
+      const d = new Date(year, month - 1, daysInPrev - i)
+      list.push({ ymd: dpToYmd(d), day: d.getDate(), outside: true })
+    }
+    for (let dNum = 1; dNum <= daysInMonth; dNum++) {
+      const d = new Date(year, month, dNum)
+      list.push({ ymd: dpToYmd(d), day: dNum, outside: false })
+    }
+    const rem = 42 - list.length
+    for (let dNum = 1; dNum <= rem; dNum++) {
+      const d = new Date(year, month + 1, dNum)
+      list.push({ ymd: dpToYmd(d), day: dNum, outside: true })
+    }
+    return list
+  }, [year, month])
+
+  const isDisabledDay = (ymd) => Boolean((min && ymd < min) || (max && ymd > max))
+
+  const pickDate = (ymd) => {
+    if (isDisabledDay(ymd)) return
+    onChange(ymd)
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const clearDate = (e) => {
+    e?.stopPropagation()
+    onChange('')
+    setOpen(false)
+  }
+
+  const shiftMonth = (delta) => setViewDate(new Date(year, month + delta, 1))
+  const shiftYear = (delta) => setViewDate(new Date(year + delta, month, 1))
+  const display = dpFormatLabel(value)
+
+  return (
+    <div className={'mdp' + (open ? ' open' : '') + (value ? ' has-val' : '') + (className ? ' ' + className : '')}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="mdp-btn"
+        disabled={disabled}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={ariaLabel || label || placeholder}
+        onClick={() => !disabled && setOpen((o) => !o)}
+      >
+        {label && <span className="mdp-prefix">{label}</span>}
+        <Icon name="calendar" size={14} className="mdp-ico" />
+        <span className={'mdp-label' + (!display ? ' is-placeholder' : '')}>
+          {display || placeholder}
+        </span>
+        {value && !disabled && (
+          <span
+            role="button"
+            tabIndex={-1}
+            className="mdp-clear"
+            aria-label="Clear date"
+            onClick={clearDate}
+          >
+            <Icon name="x" size={12} strokeWidth={2.4} />
+          </span>
+        )}
+      </button>
+
+      {open && pos && createPortal(
+        <div
+          ref={popRef}
+          className={'mdp-pop' + (pos.openUp ? ' up' : '')}
+          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}
+          role="dialog"
+          aria-label={ariaLabel || 'Calendar'}
+        >
+          <div className="mdp-head">
+            <button
+              type="button"
+              className="mdp-nav"
+              aria-label={viewMode === 'days' ? 'Previous month' : 'Previous year'}
+              onClick={() => (viewMode === 'days' ? shiftMonth(-1) : shiftYear(-1))}
+            >
+              <Icon name="chevronLeft" size={15} />
+            </button>
+            <button
+              type="button"
+              className="mdp-title"
+              onClick={() => setViewMode((m) => (m === 'days' ? 'months' : 'days'))}
+            >
+              {viewMode === 'days' ? `${DP_MONTHS[month]} ${year}` : `${year}`}
+            </button>
+            <button
+              type="button"
+              className="mdp-nav"
+              aria-label={viewMode === 'days' ? 'Next month' : 'Next year'}
+              onClick={() => (viewMode === 'days' ? shiftMonth(1) : shiftYear(1))}
+            >
+              <Icon name="chevronRight" size={15} />
+            </button>
+          </div>
+
+          {viewMode === 'days' ? (
+            <>
+              <div className="mdp-weekdays">
+                {DP_DAYS.map((d) => <span key={d}>{d}</span>)}
+              </div>
+              <div className="mdp-grid">
+                {cells.map((c) => {
+                  const sel = c.ymd === value
+                  const tod = c.ymd === todayYmd
+                  const dis = isDisabledDay(c.ymd)
+                  return (
+                    <button
+                      key={c.ymd}
+                      type="button"
+                      disabled={dis}
+                      className={
+                        'mdp-day' +
+                        (c.outside ? ' out' : '') +
+                        (tod ? ' today' : '') +
+                        (sel ? ' sel' : '')
+                      }
+                      onClick={() => pickDate(c.ymd)}
+                    >
+                      {c.day}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="mdp-months">
+              {DP_MONTHS_SHORT.map((mName, idx) => (
+                <button
+                  key={mName}
+                  type="button"
+                  className={'mdp-month' + (idx === month ? ' sel' : '')}
+                  onClick={() => { setViewDate(new Date(year, idx, 1)); setViewMode('days') }}
+                >
+                  {mName}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="mdp-foot">
+            <button type="button" className="mdp-foot-btn" onClick={clearDate}>Clear</button>
+            <button
+              type="button"
+              className="mdp-foot-btn primary"
+              disabled={isDisabledDay(todayYmd)}
+              onClick={() => pickDate(todayYmd)}
+            >
+              Today
+            </button>
+          </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

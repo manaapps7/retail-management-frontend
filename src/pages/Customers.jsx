@@ -15,6 +15,7 @@ import {
   Modal,
   PageHead,
   SearchInput,
+  Select,
   TableSkeleton,
   useFormValidation,
   useToast,
@@ -123,12 +124,19 @@ export default function Customers() {
         <SearchInput value={q} onChange={setQ} placeholder="Search name, phone or email…" />
 
         <div className="row">
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort customers">
-            <option value="recent">Sort: Recent activity</option>
-            <option value="spent">Sort: Highest spend</option>
-            <option value="orders">Sort: Most invoices</option>
-            <option value="name">Sort: Name (A–Z)</option>
-          </select>
+          <Select
+            value={sort}
+            onChange={setSort}
+            align="right"
+            ariaLabel="Sort customers"
+            searchable={false}
+            options={[
+              { value: 'recent', label: 'Sort: Recent activity' },
+              { value: 'spent', label: 'Sort: Highest spend' },
+              { value: 'orders', label: 'Sort: Most invoices' },
+              { value: 'name', label: 'Sort: Name (A–Z)' },
+            ]}
+          />
           {hasFilters && (
             <button type="button" className="btn sm ghost" onClick={clearFilters}>
               <Icon name="x" size={14} /> Clear

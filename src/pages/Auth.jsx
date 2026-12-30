@@ -17,6 +17,19 @@ function getRecoveryToken() {
   return params.get('type') === 'recovery' ? (params.get('access_token') || '') : ''
 }
 
+function getHashError() {
+  const hash = window.location.hash.replace(/^#/, '')
+  const search = window.location.search.replace(/^\?/, '')
+  const params = new URLSearchParams(hash || search)
+  const desc = params.get('error_description')
+  return desc ? desc.replace(/\+/g, ' ') : ''
+}
+
+function parseWaitSeconds(msg) {
+  const m = String(msg || '').match(/wait\s+(\d+)\s+second/i)
+  return m ? Math.max(1, Number(m[1])) : 0
+}
+
 function initialModeFromPath(pathname) {
   if (pathname === '/signup') return 'signup'
   if (pathname === '/forgot-password') return 'forgot'
@@ -38,12 +51,27 @@ export default function AuthPage() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [info, setInfo] = useState(justConfirmed ? 'Email confirmed. You can log in now.' : '')
+  const [resending, setResending] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [forgotCooldown, setForgotCooldown] = useState(0)
+  const [error, setError] = useState(() => getHashError())
+  const [info, setInfo] = useState(justConfirmed && !getHashError() ? 'Email confirmed. You can log in now.' : '')
   const [accountExists, setAccountExists] = useState(false)
   const [needsConfirm, setNeedsConfirm] = useState(false)
   const [showMismatch, setShowMismatch] = useState(false)
   const { errors, setErrors, validate, clear } = useFormValidation()
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const id = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000)
+    return () => clearTimeout(id)
+  }, [resendCooldown])
+
+  useEffect(() => {
+    if (forgotCooldown <= 0) return
+    const id = setTimeout(() => setForgotCooldown((c) => Math.max(0, c - 1)), 1000)
+    return () => clearTimeout(id)
+  }, [forgotCooldown])
 
   useEffect(() => {
     const token = getRecoveryToken()
@@ -116,11 +144,14 @@ export default function AuthPage() {
         setPassword('')
         setConfirmPassword('')
         setNeedsConfirm(true)
-        setInfo('Account created. Click the confirmation link we emailed you, then log in.')
+        setResendCooldown(60)
+        setInfo('Account created. Click the confirmation link we emailed you, then log in. Check spam if you don’t see it.')
         navigate('/login', { replace: true })
       } else if (mode === 'forgot') {
+        if (forgotCooldown > 0) return
         await api.forgotPassword(email.trim())
-        setInfo('If an account exists for that email, we sent a password reset link. Check your inbox.')
+        setForgotCooldown(60)
+        setInfo('If an account exists for that email, we sent a password reset link. Check your inbox and spam folder.')
       } else if (mode === 'reset') {
         if (!recoveryToken) {
           setError('Reset link is missing or expired. Please request a new password reset link.')
@@ -143,6 +174,10 @@ export default function AuthPage() {
         setError('Forgot password endpoint (/auth/forgot-password) is not enabled on the backend yet.')
       } else {
         setError(err.message)
+        if (err.status === 429 && mode === 'forgot') {
+          const secs = parseWaitSeconds(err.message)
+          if (secs > 0) setForgotCooldown(secs)
+        }
         if (err.status === 403) setNeedsConfirm(true)
       }
     } finally {
@@ -151,12 +186,27 @@ export default function AuthPage() {
   }
 
   async function resend() {
+    const trimmed = email.trim()
+    if (!trimmed) {
+      setError('Enter your email address first.')
+      return
+    }
+    if (resending || resendCooldown > 0) return
     setError('')
+    setInfo('')
+    setResending(true)
     try {
-      await api.resend(email.trim())
-      setInfo('Confirmation email sent again. Check your inbox.')
+      await api.resend(trimmed)
+      setResendCooldown(60)
+      setInfo('Confirmation email sent again. Check your inbox and spam folder.')
     } catch (err) {
+      if (err.status === 429) {
+        const secs = parseWaitSeconds(err.message)
+        if (secs > 0) setResendCooldown(secs)
+      }
       setError(err.message)
+    } finally {
+      setResending(false)
     }
   }
 
@@ -211,9 +261,12 @@ export default function AuthPage() {
                 <Icon name="alert" size={16} />
                 <span>An account with <b>{email.trim()}</b> already exists.</span>
               </div>
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn xs primary" onClick={() => switchMode('login')}>Sign in instead</button>
                 <button type="button" className="btn xs" onClick={() => switchMode('forgot')}>Forgot password?</button>
+                <button type="button" className="btn xs" disabled={resending || resendCooldown > 0} onClick={resend}>
+                  {resending ? 'Sending…' : resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend confirmation'}
+                </button>
               </div>
             </div>
           )}
@@ -292,7 +345,7 @@ export default function AuthPage() {
               </div>
             )}
 
-            <button className="btn primary auth-submit" disabled={busy}>
+            <button className="btn primary auth-submit" disabled={busy || (mode === 'forgot' && forgotCooldown > 0)}>
               {busy
                 ? 'Please wait…'
                 : mode === 'login'
@@ -300,7 +353,9 @@ export default function AuthPage() {
                   : mode === 'signup'
                     ? 'Sign up'
                     : mode === 'forgot'
-                      ? 'Send reset link'
+                      ? forgotCooldown > 0
+                        ? `Wait ${forgotCooldown}s to resend`
+                        : 'Send reset link'
                       : 'Update password'}
             </button>
           </form>
@@ -327,7 +382,14 @@ export default function AuthPage() {
           {needsConfirm && email && mode === 'login' && (
             <p className="auth-switch" style={{ marginTop: 10 }}>
               Didn&apos;t get the email?{' '}
-              <button type="button" className="link" onClick={resend}>Resend confirmation</button>
+              <button
+                type="button"
+                className="link"
+                disabled={resending || resendCooldown > 0}
+                onClick={resend}
+              >
+                {resending ? 'Sending…' : resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend confirmation'}
+              </button>
             </p>
           )}
         </div>

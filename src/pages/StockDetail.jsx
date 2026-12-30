@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx'
 import { dateTime, money, moneyCompact, num, pctOff, qty, relativeDate, useDebounced, useInfiniteList, useLoad } from '../util.js'
 import {
   Badge,
+  DatePicker,
   DetailHeroSkeleton,
   Empty,
   ErrorNote,
@@ -12,6 +13,7 @@ import {
   InfiniteScrollSentinel,
   Modal,
   SearchInput,
+  Select,
   StatCardsSkeleton,
   TableSkeleton,
 } from '../ui.jsx'
@@ -243,22 +245,34 @@ export default function StockDetail() {
         <div style={{ padding: '14px 20px 0' }}>
           <div className="filter-row" style={{ marginBottom: 12 }}>
             <SearchInput value={q} onChange={setQ} placeholder="Search invoice # or comment…" />
-            <select value={changeType} onChange={(e) => setChangeType(e.target.value)} aria-label="Filter by change type">
-              <option value="">All changes</option>
-              <option value="initial">Initial stock</option>
-              <option value="added">Added</option>
-              <option value="decreased">Decreased</option>
-              <option value="invoice_debit">Invoice debit</option>
-              <option value="invoice_restore">Invoice restore</option>
-            </select>
-            <div className="date-group">
-              <span>From</span>
-              <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
-            </div>
-            <div className="date-group">
-              <span>To</span>
-              <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
-            </div>
+            <Select
+              value={changeType}
+              onChange={setChangeType}
+              ariaLabel="Filter by change type"
+              searchable={false}
+              options={[
+                { value: '', label: 'All changes' },
+                { value: 'initial', label: 'Initial stock' },
+                { value: 'added', label: 'Added' },
+                { value: 'decreased', label: 'Decreased' },
+                { value: 'invoice_debit', label: 'Invoice debit' },
+                { value: 'invoice_restore', label: 'Invoice restore' },
+              ]}
+            />
+            <DatePicker
+              label="From"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={setDateFrom}
+              ariaLabel="From date"
+            />
+            <DatePicker
+              label="To"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={setDateTo}
+              ariaLabel="To date"
+            />
             {hasFilters && (
               <button type="button" className="btn sm ghost" onClick={clearFilters}>
                 <Icon name="x" size={14} /> Clear
