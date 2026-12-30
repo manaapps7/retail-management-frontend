@@ -93,8 +93,8 @@ export function whatsappHref(phone, text = '') {
   let digits = String(phone || '').replace(/\D/g, '')
   if (!digits) return null
   if (digits.length === 10) digits = '91' + digits
-  const query = text ? `?text=${encodeURIComponent(text)}` : ''
-  return `https://wa.me/${digits}${query}`
+  const query = text ? `&text=${encodeURIComponent(text)}` : ''
+  return `https://web.whatsapp.com/send?phone=${digits}${query}`
 }
 
 /** Empty strings -> null so optional fields (email, sku...) don't trip validation or unique indexes. */
